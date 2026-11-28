@@ -125,7 +125,7 @@ export function LoginGate({ externalError, onAuthenticated }: LoginGateProps) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/admin/login?format=json', {
+    fetch('/login?format=json', {
       credentials: 'include',
       headers: { Accept: 'application/json' },
     })
@@ -222,7 +222,7 @@ export function LoginGate({ externalError, onAuthenticated }: LoginGateProps) {
         payload.secret = secretInput.trim();
       }
 
-      const res = await fetch('/admin/login', {
+      const res = await fetch('/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

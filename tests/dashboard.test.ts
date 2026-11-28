@@ -173,9 +173,9 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     const app = createApp(settings, db, appSchema);
 
-    // 1. HTML navigation to /admin/login serves dashboard SPA
+    // 1. HTML navigation to /login serves dashboard SPA
     const htmlRes = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         headers: { Accept: 'text/html' },
       }),
     );
@@ -185,7 +185,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     // 2. JSON probe returns initial bootstrap state
     const probe1 = (await (
       await app.fetch(
-        new Request('http://localhost/admin/login', {
+        new Request('http://localhost/login', {
           headers: { Accept: 'application/json' },
         }),
       )
@@ -199,7 +199,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     // 3. Bootstrap super_admin
     const bootRes = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -217,7 +217,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     expect(setCookie).toContain('lls_admin_session=');
     const cookieHeader = setCookie.split(';')[0];
 
-    // 4. Cookie authenticates /stats.json & /admin/login JSON probe
+    // 4. Cookie authenticates /stats.json & /login JSON probe
     const statsRes = await app.fetch(
       new Request('http://localhost/stats.json', {
         headers: { Cookie: cookieHeader },
@@ -227,7 +227,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     const probe2 = (await (
       await app.fetch(
-        new Request('http://localhost/admin/login?format=json', {
+        new Request('http://localhost/login?format=json', {
           headers: { Cookie: cookieHeader },
         }),
       )
@@ -241,7 +241,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     // 5. Self-signup creates admin account
     const signupRes = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -255,9 +255,9 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     expect(signupRes.status).toBe(200);
     expect(((await signupRes.json()) as any).consoleRole).toBe('admin');
 
-    // 6. Invalid password fails; valid email+password succeeds; API key succeeds
+    // 6. Invalid password fails; valid email+password succeeds; API key login rejected
     const badLogin = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -269,7 +269,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     expect(badLogin.status).toBe(401);
 
     const goodLogin = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -282,7 +282,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     expect(goodLogin.headers.get('set-cookie')).toContain('lls_admin_session=');
 
     const keyLogin = await app.fetch(
-      new Request('http://localhost/admin/login', {
+      new Request('http://localhost/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey: 'admin-key' }),
@@ -292,7 +292,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     // 7. Logout clears cookie
     const logoutRes = await app.fetch(
-      new Request('http://localhost/admin/logout', {
+      new Request('http://localhost/logout', {
         method: 'POST',
         headers: { Cookie: cookieHeader },
       }),

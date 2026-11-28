@@ -311,7 +311,7 @@ export function App() {
               onToggleAutoRefresh={setAutoRefresh}
               stats={stats}
               onLogout={async () => {
-                await fetch('/admin/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+                await fetch('/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
                 setStoredToken('');
                 setToken('');
                 setAuthenticated(false);

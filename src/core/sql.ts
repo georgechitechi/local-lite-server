@@ -1,5 +1,4 @@
 import { quoteIdent, type SqlExecutor } from 'local-lite/server';
-import { getDialectSpec } from '../db/dialects/index.js';
 
 /** Idempotently adds a column to a table across MySQL, Postgres, and SQLite. */
 export async function ensureColumn(

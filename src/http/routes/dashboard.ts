@@ -104,8 +104,7 @@ export function dashboardRoutes(deps: {
 
   return {
     '/': { GET: () => serveDashboardAsset('index.html') },
-    '/admin': { GET: () => serveDashboardAsset('index.html') },
-    '/admin/login': {
+    '/login': {
       GET: ({ request }: { request: Request }) => {
         const url = new URL(request.url);
         const wantsHtml =
@@ -119,13 +118,19 @@ export function dashboardRoutes(deps: {
       POST: ({ request }: { request: Request }) =>
         adminSession.postLogin(request),
     },
-    '/admin/logout': {
+    '/logout': {
       POST: async ({ request }: { request: Request }) => {
         const session = await adminSession.authenticate(request).catch(() => null);
         return adminSession.postLogout(request, session);
       },
     },
-    '/admin/*': { GET: () => serveDashboardAsset('index.html') },
+    '/api/projects': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        return Response.json({ projects: [], multiProject: false });
+      },
+    },
     '/api/endpoints': {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);

@@ -2,7 +2,6 @@ import {
   createSyncEventBroker,
   quoteIdent,
   type SqlExecutor,
-  type SyncChangeEvent,
   type SyncEventBroker,
 } from 'local-lite/server';
 import type { ServerSettings } from '../config.js';
