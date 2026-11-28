@@ -314,7 +314,20 @@ export async function fetchDeltaChangePage(opts: {
   };
   if (!tables.length) return emptyResult;
 
-  const compactedFloor = await getCompactedFloor(db, clockTable);
+  const q = (n: string) => quoteIdent(n, db.dialect);
+  const projectWhere = projectId ? 'project_id = ?' : 'project_id IS NULL';
+  const projectParams = projectId ? [projectId] : [];
+  const changesSql =
+    `SELECT table_name, row_id, ${q('timestamp')} AS ts FROM ${q(changesTable)} ` +
+    `WHERE ${q('timestamp')} > ? AND ${projectWhere} AND table_name IN (${tables.map(() => '?').join(', ')}) ` +
+    `ORDER BY ${q('timestamp')} ASC LIMIT ${limit + 1}`;
+  const changesParams = [checkpoint, ...projectParams, ...tables];
+
+  const [compactedFloor, raw] = await Promise.all([
+    checkpoint > 0 ? getCompactedFloor(db, clockTable) : Promise.resolve(0),
+    db.query<{ table_name: string; row_id: string; ts: number }>(changesSql, changesParams),
+  ]);
+
   if (compactedFloor > 0 && checkpoint > 0 && checkpoint < compactedFloor) {
     return {
       ...emptyResult,
@@ -328,16 +341,6 @@ export async function fetchDeltaChangePage(opts: {
       },
     };
   }
-
-  const q = (n: string) => quoteIdent(n, db.dialect);
-  const projectWhere = projectId ? 'project_id = ?' : 'project_id IS NULL';
-  const projectParams = projectId ? [projectId] : [];
-  const raw = await db.query<{ table_name: string; row_id: string; ts: number }>(
-    `SELECT table_name, row_id, ${q('timestamp')} AS ts FROM ${q(changesTable)} ` +
-      `WHERE ${q('timestamp')} > ? AND ${projectWhere} AND table_name IN (${tables.map(() => '?').join(', ')}) ` +
-      `ORDER BY ${q('timestamp')} ASC LIMIT ${limit + 1}`,
-    [checkpoint, ...projectParams, ...tables],
-  );
   const hasMore = raw.length > limit;
   const page = hasMore ? raw.slice(0, limit) : raw;
   if (!page.length) return emptyResult;
@@ -360,15 +363,22 @@ export async function fetchDeltaChangePage(opts: {
     byTable.set(e.table, ids);
   }
   const rows = new Map<string, Record<string, any>>();
+  const chunkQueries: Array<Promise<{ table: string; found: Record<string, any>[] }>> = [];
   for (const [table, ids] of byTable) {
     for (let i = 0; i < ids.length; i += 400) {
       const chunk = ids.slice(i, i + 400);
-      const found = await db.query<Record<string, any>>(
-        `SELECT * FROM ${q(table)} WHERE ${q('id')} IN (${chunk.map(() => '?').join(', ')})${extraWhere}`,
-        [...chunk, ...extraParams],
+      chunkQueries.push(
+        db
+          .query<Record<string, any>>(
+            `SELECT * FROM ${q(table)} WHERE ${q('id')} IN (${chunk.map(() => '?').join(', ')})${extraWhere}`,
+            [...chunk, ...extraParams],
+          )
+          .then((found) => ({ table, found })),
       );
-      for (const r of found) rows.set(`${table}\u0000${r.id}`, r);
     }
+  }
+  for (const { table, found } of await Promise.all(chunkQueries)) {
+    for (const r of found) rows.set(`${table}\u0000${r.id}`, r);
   }
 
   return {

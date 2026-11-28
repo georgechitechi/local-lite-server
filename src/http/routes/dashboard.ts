@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
   buildUpsertSql,
@@ -104,7 +104,7 @@ export function dashboardRoutes(deps: {
   });
 
   return {
-    '/': { GET: () => serveDashboardAsset('index.html') },
+    '/': { GET: ({ request }: { request: Request }) => serveDashboardAsset('index.html', request) },
     '/login': {
       GET: ({ request }: { request: Request }) => {
         const url = new URL(request.url);
@@ -112,7 +112,7 @@ export function dashboardRoutes(deps: {
           url.searchParams.get('format') !== 'json' &&
           (request.headers.get('accept') ?? '').includes('text/html');
         if (wantsHtml) {
-          return serveDashboardAsset('index.html');
+          return serveDashboardAsset('index.html', request);
         }
         return adminSession.getLoginStatus(request);
       },
@@ -166,7 +166,7 @@ export function dashboardRoutes(deps: {
     '/assets/*': {
       GET: ({ request }: { request: Request }) => {
         const pathname = new URL(request.url).pathname;
-        return serveDashboardAsset(pathname.slice(1));
+        return serveDashboardAsset(pathname.slice(1), request);
       },
     },
     '/stats.json': {
@@ -180,50 +180,40 @@ export function dashboardRoutes(deps: {
           return Response.json(buildStatsPayload(statsCache, now));
         }
 
-        let checkpoint = 0;
-        let compactedFloor = 0;
-        let changeLogCount = 0;
-        try {
-          const clock = await db.query<{
-            checkpoint?: number;
-            compacted_floor?: number;
-          }>(
-            `SELECT checkpoint, compacted_floor FROM ${q('_server_sync_clock')} WHERE id = 1`,
-          );
-          checkpoint = Number(clock[0]?.checkpoint ?? 0);
-          compactedFloor = Number(clock[0]?.compacted_floor ?? 0);
-          const cnt = await db.query<{ n?: number }>(
-            `SELECT COUNT(*) AS n FROM ${q('_server_changes')}`,
-          );
-          changeLogCount = Number(cnt[0]?.n ?? 0);
-        } catch {
-          // ignore if uninitialized in minimal mocks
-        }
+        const tableNames = Object.keys(schema);
+        const [clockRes, changesRes, outboxRes, ...tableCounts] = await Promise.all([
+          db
+            .query<{ checkpoint?: number; compacted_floor?: number }>(
+              `SELECT checkpoint, compacted_floor FROM ${q('_server_sync_clock')} WHERE id = 1`,
+            )
+            .catch(() => [] as Array<{ checkpoint?: number; compacted_floor?: number }>),
+          db
+            .query<{ n?: number }>(`SELECT COUNT(*) AS n FROM ${q('_server_changes')}`)
+            .catch(() => [] as Array<{ n?: number }>),
+          db
+            .query<{ status: string; n: number }>(
+              `SELECT status, COUNT(*) AS n FROM ${q('_server_outbox')} GROUP BY status`,
+            )
+            .catch(() => [] as Array<{ status: string; n: number }>),
+          ...tableNames.map((t) =>
+            db
+              .query<{ n?: number }>(
+                `SELECT COUNT(*) AS n FROM ${q(t)} WHERE ${q('deleted')} = ${notDeleted}`,
+              )
+              .then((rows) => ({ name: t, count: Number(rows[0]?.n ?? 0) }))
+              .catch(() => ({ name: t, count: 0 })),
+          ),
+        ]);
+
+        const checkpoint = Number(clockRes[0]?.checkpoint ?? 0);
+        const compactedFloor = Number(clockRes[0]?.compacted_floor ?? 0);
+        const changeLogCount = Number(changesRes[0]?.n ?? 0);
 
         const outbox = { pending: 0, delivered: 0, deadLetter: 0 };
-        try {
-          const ob = await db.query<{ status: string; n: number }>(
-            `SELECT status, COUNT(*) AS n FROM ${q('_server_outbox')} GROUP BY status`,
-          );
-          for (const r of ob) {
-            if (r.status === 'pending') outbox.pending = Number(r.n);
-            else if (r.status === 'delivered') outbox.delivered = Number(r.n);
-            else if (r.status === 'dead_letter') outbox.deadLetter = Number(r.n);
-          }
-        } catch {
-          // ignore if uninitialized
-        }
-
-        const tables: Array<{ name: string; count: number }> = [];
-        for (const t of Object.keys(schema)) {
-          try {
-            const rows = await db.query<{ n?: number }>(
-              `SELECT COUNT(*) AS n FROM ${q(t)} WHERE ${q('deleted')} = ${notDeleted}`,
-            );
-            tables.push({ name: t, count: Number(rows[0]?.n ?? 0) });
-          } catch {
-            tables.push({ name: t, count: 0 });
-          }
+        for (const r of outboxRes) {
+          if (r.status === 'pending') outbox.pending = Number(r.n);
+          else if (r.status === 'delivered') outbox.delivered = Number(r.n);
+          else if (r.status === 'dead_letter') outbox.deadLetter = Number(r.n);
         }
 
         const sync = { checkpoint, compactedFloor, changeLogCount };
@@ -231,7 +221,7 @@ export function dashboardRoutes(deps: {
           expiresAt: Date.now() + STATS_CACHE_TTL_MS,
           sync,
           outbox,
-          tables,
+          tables: tableCounts,
         };
 
         return Response.json(buildStatsPayload(statsCache));
@@ -614,10 +604,14 @@ export function dashboardRoutes(deps: {
           });
         }
         const target = path.resolve(dir, path.basename(file));
-        if (!target.startsWith(dir) || !fs.existsSync(target)) {
+        if (!target.startsWith(dir)) {
           return Response.json({ error: 'Backup not found.' }, { status: 404 });
         }
-        return new Response(fs.readFileSync(target), {
+        const raw = await fsp.readFile(target).catch(() => null);
+        if (!raw) {
+          return Response.json({ error: 'Backup not found.' }, { status: 404 });
+        }
+        return new Response(new Uint8Array(raw), {
           headers: {
             'content-type': 'application/json; charset=utf-8',
             'content-disposition': `attachment; filename="${path.basename(target)}"`,
@@ -628,17 +622,23 @@ export function dashboardRoutes(deps: {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
         const dir = path.resolve(settings.backupDir);
-        fs.mkdirSync(dir, { recursive: true });
+        await fsp.mkdir(dir, { recursive: true });
         const data: Record<string, unknown[]> = {};
         let recordCount = 0;
-        for (const [table, fields] of Object.entries(schema)) {
-          const rows = await db.query<Record<string, any>>(
-            `SELECT * FROM ${q(table)}`,
-          );
-          data[table] = rows.map((r) => ({
-            id: String(r.id),
-            ...fromDbRow(fields, r),
-          }));
+        const tableEntries = Object.entries(schema);
+        const fetchedTables = await Promise.all(
+          tableEntries.map(async ([table, fields]) => {
+            const rows = await db.query<Record<string, any>>(
+              `SELECT * FROM ${q(table)}`,
+            );
+            return [
+              table,
+              rows.map((r) => ({ id: String(r.id), ...fromDbRow(fields, r) })),
+            ] as const;
+          }),
+        );
+        for (const [table, rows] of fetchedTables) {
+          data[table] = rows;
           recordCount += rows.length;
         }
         const now = Date.now();
@@ -653,7 +653,7 @@ export function dashboardRoutes(deps: {
           null,
           2,
         );
-        fs.writeFileSync(path.join(dir, fileName), json);
+        await fsp.writeFile(path.join(dir, fileName), json);
         const backup = {
           id: crypto.randomUUID(),
           userId: 'console',
@@ -684,7 +684,7 @@ export function dashboardRoutes(deps: {
         if (!file) return Response.json({ error: 'file required.' }, { status: 400 });
         const dir = path.resolve(settings.backupDir);
         const target = path.resolve(dir, file);
-        if (target.startsWith(dir) && fs.existsSync(target)) fs.unlinkSync(target);
+        if (target.startsWith(dir)) await fsp.unlink(target).catch(() => {});
         await db.execute(
           'DELETE FROM _lls_backups WHERE file_name = ? AND project_id IS NULL',
           [file],
@@ -831,8 +831,8 @@ export function dashboardRoutes(deps: {
         if (key) {
           const uploadRoot = path.resolve(settings.uploadDir);
           const target = path.resolve(uploadRoot, key);
-          if (target.startsWith(uploadRoot) && fs.existsSync(target)) {
-            fs.unlinkSync(target);
+          if (target.startsWith(uploadRoot)) {
+            await fsp.unlink(target).catch(() => {});
           }
           await db.execute(
             'DELETE FROM _lls_storage_files WHERE storage_key = ? AND project_id IS NULL',
@@ -865,9 +865,9 @@ export function dashboardRoutes(deps: {
         if (!target.startsWith(uploadRoot)) {
           return Response.json({ error: 'Invalid path.' }, { status: 400 });
         }
-        fs.mkdirSync(path.dirname(target), { recursive: true });
+        await fsp.mkdir(path.dirname(target), { recursive: true });
         const buf = Buffer.from(await file.arrayBuffer());
-        fs.writeFileSync(target, buf);
+        await fsp.writeFile(target, buf);
         const now = Date.now();
         const id = crypto.randomUUID();
         const mimeType = file.type || 'application/octet-stream';
@@ -899,10 +899,14 @@ export function dashboardRoutes(deps: {
         const key = new URL(request.url).searchParams.get('key') || '';
         const uploadRoot = path.resolve(settings.uploadDir);
         const target = path.resolve(uploadRoot, key);
-        if (!key || !target.startsWith(uploadRoot) || !fs.existsSync(target)) {
+        if (!key || !target.startsWith(uploadRoot)) {
           return Response.json({ error: 'File not found.' }, { status: 404 });
         }
-        return new Response(fs.readFileSync(target), {
+        const raw = await fsp.readFile(target).catch(() => null);
+        if (!raw) {
+          return Response.json({ error: 'File not found.' }, { status: 404 });
+        }
+        return new Response(new Uint8Array(raw), {
           headers: {
             'content-type': 'application/octet-stream',
             'content-disposition': `attachment; filename="${path.basename(target)}"`,

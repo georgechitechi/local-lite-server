@@ -21,13 +21,15 @@ body {
   background: radial-gradient(circle at top right, #0f1b2e 0%, var(--bg) 52%);
 }
 
-.input, .select, .textarea { @apply rounded-lg border border-[#1f2b40] bg-[#111927] px-3 py-2 text-[13px] text-[#e6edf7] outline-none focus:border-[#38bdf8]; }
-.textarea { @apply w-full font-mono text-[12.5px] leading-relaxed; }
-.btn { @apply inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2b40] bg-[#111927] px-3.5 py-2 text-[13px] font-medium text-[#e6edf7] transition hover:border-[#38bdf8] hover:bg-[#162033] disabled:cursor-not-allowed disabled:opacity-45; }
-.btn-sm { @apply px-2.5 py-1.5 text-[12.5px]; }
-.btn-active { @apply border-emerald-400/45 text-[#34d399]; }
-.btn-primary { @apply border-sky-500 bg-[#0369a1] hover:bg-[#0284c7]; }
-.btn-danger { @apply border-rose-400/45 bg-red-900/35 text-rose-200 hover:border-[#f87171] hover:bg-red-900/55; }
-.row { @apply mb-3 flex flex-wrap items-center gap-2.5; }
-.kpi-sub { @apply mt-1 text-[12.5px] text-[#8a9bb5]; }
-.code { @apply mt-2.5 max-h-[380px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[#1f2b40] bg-[#060910] p-3 font-mono text-xs; }
+@layer components {
+  .input, .select, .textarea { @apply rounded-lg border border-[#1f2b40] bg-[#111927] px-3 py-2 text-[13px] text-[#e6edf7] outline-none focus:border-[#38bdf8]; }
+  .textarea { @apply w-full font-mono text-[12.5px] leading-relaxed; }
+  .btn { @apply inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2b40] bg-[#111927] px-3.5 py-2 text-[13px] font-medium text-[#e6edf7] transition hover:border-[#38bdf8] hover:bg-[#162033] disabled:cursor-not-allowed disabled:opacity-45; }
+  .btn-sm { @apply px-2.5 py-1.5 text-[12.5px]; }
+  .btn-active { @apply border-emerald-400/45 text-[#34d399]; }
+  .btn-primary { @apply border-sky-500 bg-[#0369a1] hover:bg-[#0284c7]; }
+  .btn-danger { @apply border-rose-400/45 bg-red-900/35 text-rose-200 hover:border-[#f87171] hover:bg-red-900/55; }
+  .row { @apply mb-3 flex flex-wrap items-center gap-2.5; }
+  .kpi-sub { @apply mt-1 text-[12.5px] text-[#8a9bb5]; }
+  .code { @apply mt-2.5 max-h-[380px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[#1f2b40] bg-[#060910] p-3 font-mono text-xs; }
+}

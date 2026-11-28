@@ -273,8 +273,14 @@ export function createCronWorker(opts: CronWorkerOptions): CronWorker {
     const executed: string[] = [];
     try {
       await ensureSeeded(now);
+      const dueRows = await db.query<{ name: string }>(
+        'SELECT name FROM _lls_crons WHERE next_run_at <= ? AND (locked_until IS NULL OR locked_until < ?)',
+        [now, now],
+      );
+      if (dueRows.length === 0) return [];
+      const dueSet = new Set(dueRows.map((r) => String(r.name)));
       for (const [name, def] of registry) {
-        if (def.enabled === false) continue;
+        if (def.enabled === false || !dueSet.has(name)) continue;
         const lockUntil = now + (def.lockTtlMs ?? 300_000);
         const claimed = await db.withTransaction(async (tx) => {
           const res = await tx.execute(

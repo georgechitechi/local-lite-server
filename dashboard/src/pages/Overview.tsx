@@ -89,28 +89,30 @@ export function Overview({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1f2b40] bg-[#111927]/80 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-[#8a9bb5]">
-          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#1f2b40] bg-[#111927]/80 px-4 py-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2 md:justify-start md:gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
             <ShieldCheck size={15} /> Engine Healthy
           </span>
-          <span>·</span>
-          <span>
-            Dialect: <strong className="text-[#e6edf7]">{stats.server.dialect}</strong>
-          </span>
-          <span>·</span>
-          <span>
-            Multi-instance:{' '}
-            <strong className="text-[#e6edf7]">
-              {stats.server.multiInstance ? 'enabled' : 'single-node'}
-            </strong>
-          </span>
-          <span>·</span>
-          <span>
-            Memory: <strong className="text-[#e6edf7]">{stats.server.memoryMb} MB</strong>
-          </span>
+          <button className="btn btn-sm md:hidden" onClick={copyBaseUrl}>
+            <Copy size={13} /> Copy Base URL
+          </button>
+          <div className="flex w-full flex-wrap items-center gap-1.5 text-xs text-[#8a9bb5] md:w-auto">
+            <span className="rounded-lg border border-[#1f2b40] bg-[#0c121e] px-2.5 py-1">
+              Dialect: <strong className="text-[#e6edf7]">{stats.server.dialect}</strong>
+            </span>
+            <span className="rounded-lg border border-[#1f2b40] bg-[#0c121e] px-2.5 py-1">
+              Mode:{' '}
+              <strong className="text-[#e6edf7]">
+                {stats.server.multiInstance ? 'multi-instance' : 'single-node'}
+              </strong>
+            </span>
+            <span className="rounded-lg border border-[#1f2b40] bg-[#0c121e] px-2.5 py-1">
+              RAM: <strong className="text-[#e6edf7]">{stats.server.memoryMb} MB</strong>
+            </span>
+          </div>
         </div>
-        <button className="btn btn-sm" onClick={copyBaseUrl}>
+        <button className="btn btn-sm hidden shrink-0 md:inline-flex" onClick={copyBaseUrl}>
           <Copy size={13} /> Copy Base URL
         </button>
       </div>

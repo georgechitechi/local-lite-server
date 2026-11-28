@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Clock,
@@ -29,22 +29,23 @@ import {
   setStoredToken,
   type StatsPayload,
 } from './api';
-import { AuthKeys } from './pages/AuthKeys';
-import { Backups } from './pages/Backups';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import { SlideOver } from './components/SlideOver';
-import { ChangeLog } from './pages/ChangeLog';
-import { Commands } from './pages/Commands';
-import { Crons } from './pages/Crons';
-import { DataBrowser } from './pages/DataBrowser';
-import { EnvVars } from './pages/EnvVars';
-import { Lenses } from './pages/Lenses';
 import { LoginGate } from './pages/LoginGate';
-import { Outbox } from './pages/Outbox';
 import { Overview } from './pages/Overview';
-import { Profile } from './pages/Profile';
-import { Settings } from './pages/Settings';
-import { Storage } from './pages/Storage';
+
+const AuthKeys = lazy(() => import('./pages/AuthKeys').then((m) => ({ default: m.AuthKeys })));
+const Backups = lazy(() => import('./pages/Backups').then((m) => ({ default: m.Backups })));
+const ChangeLog = lazy(() => import('./pages/ChangeLog').then((m) => ({ default: m.ChangeLog })));
+const Commands = lazy(() => import('./pages/Commands').then((m) => ({ default: m.Commands })));
+const Crons = lazy(() => import('./pages/Crons').then((m) => ({ default: m.Crons })));
+const DataBrowser = lazy(() => import('./pages/DataBrowser').then((m) => ({ default: m.DataBrowser })));
+const EnvVars = lazy(() => import('./pages/EnvVars').then((m) => ({ default: m.EnvVars })));
+const Lenses = lazy(() => import('./pages/Lenses').then((m) => ({ default: m.Lenses })));
+const Outbox = lazy(() => import('./pages/Outbox').then((m) => ({ default: m.Outbox })));
+const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Storage = lazy(() => import('./pages/Storage').then((m) => ({ default: m.Storage })));
 
 type PageId =
   | 'overview'
@@ -297,22 +298,6 @@ export function App() {
             <Zap size={16} />
           </div>
           <span className="truncate font-bold tracking-tight">local-lite-server</span>
-          <span
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-[#111927] px-2.5 py-0.5 text-[11.5px] max-sm:px-2 max-sm:text-[11px] ${
-              stats
-                ? 'border-emerald-400/35 text-emerald-200'
-                : 'border-rose-400/40 text-rose-200'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                stats
-                  ? 'bg-[#34d399] shadow-[0_0_10px_#34d399]'
-                  : 'bg-[#f87171] shadow-[0_0_10px_#f87171]'
-              }`}
-            />
-            {stats ? stats.server.dialect : 'Disconnected'}
-          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -431,6 +416,13 @@ export function App() {
         </aside>
 
         <main className="max-w-[1340px] flex-1 overflow-y-auto px-7 py-6 max-[860px]:w-full max-[860px]:p-4">
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-6 text-xs text-[#8a9bb5]">
+                Loading module...
+              </div>
+            }
+          >
           {error && page !== 'settings' && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-400/45 bg-red-900/25 px-3.5 py-2.5 text-[13px] text-rose-200">
               <span>{error}</span>
@@ -531,6 +523,7 @@ export function App() {
               )}
             </>
           )}
+          </Suspense>
         </main>
       </div>
 

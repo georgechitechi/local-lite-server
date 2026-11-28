@@ -49,6 +49,13 @@ export function createAdminSession(
     .digest('hex');
 
   const boolTrue = db.dialect === 'postgres' ? true : 1;
+  const userCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      user: { id: string; email: string; consoleRole: 'super_admin' | 'admin'; tv: number } | null;
+    }
+  >();
 
   async function authenticate(req: Request): Promise<AdminSession | null> {
     const bearer =
@@ -76,24 +83,50 @@ export function createAdminSession(
     const payload = verified.valid ? verified.payload : null;
     if (!payload?.sub || !payload.consoleRole) return null;
 
+    const now = Date.now();
+    const cached = userCache.get(payload.sub);
+    if (cached && cached.expiresAt > now) {
+      if (!cached.user || cached.user.tv !== Number(payload.tv ?? 1)) return null;
+      return {
+        userId: cached.user.id,
+        email: cached.user.email,
+        consoleRole: cached.user.consoleRole,
+        isAdmin: true,
+      };
+    }
+
     const rows = await db.query<any>(
       'SELECT id, email, console_role, console_active, token_version FROM _local_auth_accounts WHERE id = ? LIMIT 1',
       [payload.sub],
     );
     const u = rows[0];
-    if (!u || !u.console_active || !u.console_role) return null;
-    if (Number(u.token_version ?? 1) !== Number(payload.tv ?? 1)) return null;
+    if (!u || !u.console_active || !u.console_role) {
+      userCache.set(payload.sub, { expiresAt: now + 5_000, user: null });
+      return null;
+    }
+    const role: 'super_admin' | 'admin' =
+      u.console_role === 'super_admin' ? 'super_admin' : 'admin';
+    const tv = Number(u.token_version ?? 1);
+    if (userCache.size > 500) userCache.clear();
+    userCache.set(payload.sub, {
+      expiresAt: now + 10_000,
+      user: { id: String(u.id), email: String(u.email), consoleRole: role, tv },
+    });
+    if (tv !== Number(payload.tv ?? 1)) return null;
 
     return {
       userId: String(u.id),
       email: String(u.email),
-      consoleRole: u.console_role === 'super_admin' ? 'super_admin' : 'admin',
+      consoleRole: role,
       isAdmin: true,
     };
   }
 
   return {
     authenticate,
+    invalidateUser(userId: string) {
+      userCache.delete(userId);
+    },
 
     async getLoginStatus(request: Request) {
       const activeCond =
