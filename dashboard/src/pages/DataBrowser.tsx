@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { apiFetch, type StatsPayload } from '../api';
+import { apiFetch, useDashboardData, type StatsPayload } from '../api';
 
 export function DataBrowser({
   stats,
@@ -14,7 +14,6 @@ export function DataBrowser({
   const tables = stats.tables.map((t) => t.name);
   const [table, setTable] = useState(tables[0] ?? '');
   const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [rows, setRows] = useState<Array<Record<string, any>>>([]);
   const [showInsert, setShowInsert] = useState(false);
   const [draftJson, setDraftJson] = useState('{\n  "title": "New item"\n}');
 
@@ -22,23 +21,15 @@ export function DataBrowser({
     if (!table && tables.length > 0) setTable(tables[0]);
   }, [table, tables]);
 
-  const loadRows = useCallback(async () => {
-    if (!table) return;
-    try {
-      const res = await apiFetch<{ rows: Array<Record<string, any>> }>(
-        `/api/rows?table=${encodeURIComponent(table)}&limit=50&includeDeleted=${includeDeleted ? '1' : '0'}`,
-        token,
-      );
-      setRows(res.rows);
-      onError('');
-    } catch (e: any) {
-      onError(e?.message || 'Failed to load rows');
-    }
-  }, [table, includeDeleted, token, onError]);
-
-  useEffect(() => {
-    void loadRows();
-  }, [loadRows]);
+  const [{ rows }, loadRows] = useDashboardData<{ rows: Array<Record<string, any>> }>(
+    table
+      ? `/api/rows?table=${encodeURIComponent(table)}&limit=50&includeDeleted=${includeDeleted ? '1' : '0'}`
+      : null,
+    token,
+    { rows: [] },
+    'Failed to load rows',
+    onError,
+  );
 
   const insertRow = async () => {
     try {

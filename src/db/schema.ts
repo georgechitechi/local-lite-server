@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 import type { SqlExecutor } from 'local-lite/server';
 import {
   buildSqlTargetSchema,
@@ -7,7 +6,7 @@ import {
   type SchemaFieldType,
   type SqlSchemaState,
 } from 'local-lite/schema/migrations';
-import { resolveProjectFile } from '../core/resolve.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 
 export type { SchemaDictionary, SchemaFieldType };
 
@@ -80,14 +79,11 @@ export function resolveSchemaFile(
 }
 
 export async function loadSchemaFile(file: string): Promise<SchemaDictionary> {
-  const loaded = await import(pathToFileURL(file).href);
-  const mod = loaded.default;
-  if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
-    throw new Error(
-      `${file} must export default an object of { table: { column: type } }.`,
-    );
-  }
-  return normalizeSchema(mod as SchemaDictionary);
+  const mod = await loadModuleObject<SchemaDictionary>(
+    file,
+    'must export default an object of { table: { column: type } }.',
+  );
+  return normalizeSchema(mod);
 }
 
 export interface SchemaPlan {

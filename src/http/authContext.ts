@@ -4,7 +4,6 @@ import { verifyOAuthToken } from '../auth/oauth.js';
 import { clientIp } from '../auth/rateLimit.js';
 import { CommandError, type CommandAuth } from '../commands/index.js';
 import type { ServerSettings } from '../config.js';
-import { HttpError } from '../core/errors.js';
 import { safeEqual } from '../core/http.js';
 import { ClientError, ForbiddenError } from '../db/tableStorage.js';
 
@@ -62,7 +61,7 @@ export function createAuthContext(deps: {
     try {
       return await run();
     } catch (err) {
-      if (err instanceof HttpError || err instanceof CommandError) {
+      if (err instanceof CommandError) {
         return Response.json({ error: err.message }, { status: err.status });
       }
       if (err instanceof ClientError) {
@@ -91,8 +90,6 @@ export function createAuthContext(deps: {
   };
 
   return {
-    bearer,
-    apiKeyHeader,
     unauthorized,
     forbidden,
     resolveAuth,

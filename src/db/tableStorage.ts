@@ -7,11 +7,12 @@ import {
 import {
   appendChangeLog,
   commitClock,
-  getCompactedFloor,
+  fetchDeltaChangePage,
   lockClock,
   setRowDeleted,
   upsertTableRow,
 } from '../core/changes.js';
+import { clampLimit } from '../core/sql.js';
 import type { RuleContext, RulesDictionary } from './rules.js';
 import type { SchemaDictionary, SchemaFieldType } from './schema.js';
 
@@ -103,8 +104,6 @@ export interface TableSyncStorageOptions {
   scopeField?: string;
   /** Optional project id for `_server_changes.project_id` scoping. */
   projectId?: string | null;
-  /** Optional project slug for physically isolated `p_<slug>_<table>` tables. */
-  projectSlug?: string | null;
 }
 
 /**
@@ -120,7 +119,6 @@ export class TableSyncStorage implements ServerSyncStorage {
   private clock: string;
   private scopeField: string;
   private projectId: string | null;
-  private projectSlug: string | null;
 
   constructor(db: SqlExecutor, opts: TableSyncStorageOptions) {
     this.db = db;
@@ -131,7 +129,6 @@ export class TableSyncStorage implements ServerSyncStorage {
     this.clock = opts.clockTable ?? '_server_sync_clock';
     this.scopeField = opts.scopeField ?? 'scope_id';
     this.projectId = opts.projectId ?? null;
-    this.projectSlug = opts.projectSlug ?? null;
   }
 
   get tables(): string[] {
@@ -139,10 +136,6 @@ export class TableSyncStorage implements ServerSyncStorage {
   }
 
   private q = (name: string) => quoteIdent(name, this.db.dialect);
-
-  private sqlTable(logicalTable: string): string {
-    return logicalTable;
-  }
 
   private fields(table: string): Record<string, SchemaFieldType> {
     const f = Object.hasOwn(this.schema, table)
@@ -206,7 +199,7 @@ export class TableSyncStorage implements ServerSyncStorage {
           for (let i = 0; i < ids.length; i += 400) {
             const chunk = ids.slice(i, i + 400);
             const found = await tx.query<Record<string, any>>(
-              `SELECT * FROM ${this.q(this.sqlTable(table))} WHERE ${this.q('id')} IN (${chunk.map(() => '?').join(', ')})`,
+              `SELECT * FROM ${this.q(table)} WHERE ${this.q('id')} IN (${chunk.map(() => '?').join(', ')})`,
               chunk,
             );
             for (const r of found) {
@@ -264,13 +257,12 @@ export class TableSyncStorage implements ServerSyncStorage {
           `${op.tableName}\u0000${op.rowId}`,
         );
         cursor = Math.max(Date.now(), cursor + 1);
-        const physicalTable = this.sqlTable(op.tableName);
         if (op.operation === 'DELETE') {
-          await setRowDeleted(tx, physicalTable, op.rowId, true, cursor);
+          await setRowDeleted(tx, op.tableName, op.rowId, true, cursor);
         } else {
           await upsertTableRow(
             tx,
-            physicalTable,
+            op.tableName,
             fields,
             op.rowId,
             payload,
@@ -331,80 +323,27 @@ export class TableSyncStorage implements ServerSyncStorage {
     for (const t of names) this.fields(t);
     const checkpoint =
       Number.isFinite(since) && since >= 0 ? Math.floor(since) : 0;
-    const safeLimit = Math.max(
-      1,
-      Math.min(2000, Math.floor(Number(limit) || 500)),
-    );
-    const empty = {
-      changes: { timestamp: checkpoint, changes: [] as any[] },
-      cursor: checkpoint,
-      hasMore: false,
-      serverTime: Date.now(),
-    };
-    if (!names.length) return empty;
-
-    const compactedFloor = await getCompactedFloor(this.db, this.clock);
-    if (compactedFloor > 0 && checkpoint > 0 && checkpoint < compactedFloor) {
+    const page = await fetchDeltaChangePage({
+      db: this.db,
+      tables: names,
+      checkpoint,
+      limit: clampLimit(limit, 500, 2000),
+      changesTable: this.changes,
+      clockTable: this.clock,
+      projectId: this.projectId,
+    });
+    if (page.resync) return page.resync;
+    if (page.empty) {
       return {
-        changes: { timestamp: compactedFloor, changes: [] as any[] },
-        cursor: compactedFloor,
+        changes: { timestamp: checkpoint, changes: [] as any[] },
+        cursor: checkpoint,
         hasMore: false,
-        resyncRequired: true,
-        minCheckpoint: compactedFloor,
         serverTime: Date.now(),
       };
     }
 
-    const projectWhere = this.projectId
-      ? 'project_id = ?'
-      : 'project_id IS NULL';
-    const projectParams = this.projectId ? [this.projectId] : [];
-    const raw = await this.db.query<{
-      table_name: string;
-      row_id: string;
-      ts: number;
-    }>(
-      `SELECT table_name, row_id, ${this.q('timestamp')} AS ts FROM ${this.q(this.changes)} ` +
-        `WHERE ${this.q('timestamp')} > ? AND ${projectWhere} AND table_name IN (${names.map(() => '?').join(', ')}) ` +
-        `ORDER BY ${this.q('timestamp')} ASC LIMIT ${safeLimit + 1}`,
-      [checkpoint, ...projectParams, ...names],
-    );
-    const hasMore = raw.length > safeLimit;
-    const page = hasMore ? raw.slice(0, safeLimit) : raw;
-    if (!page.length) return empty;
-
-    // Collapse repeated edits of one row to its latest change.
-    const latest = new Map<string, { table: string; id: string; ts: number }>();
-    for (const c of page) {
-      const key = `${c.table_name}\u0000${c.row_id}`;
-      latest.delete(key);
-      latest.set(key, {
-        table: c.table_name,
-        id: String(c.row_id),
-        ts: Number(c.ts),
-      });
-    }
-
-    const byTable = new Map<string, string[]>();
-    for (const e of latest.values()) {
-      const ids = byTable.get(e.table) ?? [];
-      ids.push(e.id);
-      byTable.set(e.table, ids);
-    }
-    const rows = new Map<string, Record<string, any>>();
-    for (const [table, ids] of byTable) {
-      for (let i = 0; i < ids.length; i += 400) {
-        const chunk = ids.slice(i, i + 400);
-        const found = await this.db.query<Record<string, any>>(
-          `SELECT * FROM ${this.q(this.sqlTable(table))} WHERE ${this.q('id')} IN (${chunk.map(() => '?').join(', ')})`,
-          chunk,
-        );
-        for (const r of found) rows.set(`${table}\u0000${r.id}`, r);
-      }
-    }
-
-    const allChanges = [...latest.values()].map((e) => {
-      const row = rows.get(`${e.table}\u0000${e.id}`);
+    const allChanges = page.entries.map((e) => {
+      const row = page.rows.get(`${e.table}\u0000${e.id}`);
       const gone = !row || Boolean(row.deleted);
       return {
         tableName: e.table,
@@ -428,11 +367,10 @@ export class TableSyncStorage implements ServerSyncStorage {
       if (await readRule(auth, subject)) changes.push(c);
     }
 
-    const cursor = Number(page[page.length - 1].ts);
     return {
-      changes: { timestamp: cursor, changes },
-      cursor,
-      hasMore,
+      changes: { timestamp: page.cursor, changes },
+      cursor: page.cursor,
+      hasMore: page.hasMore,
       serverTime: Date.now(),
     };
   }

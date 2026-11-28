@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { apiFetch, useDashboardData } from '../api';
 
 export function Outbox({
   token,
@@ -10,24 +10,13 @@ export function Outbox({
   onError: (msg: string) => void;
 }) {
   const [status, setStatus] = useState('all');
-  const [rows, setRows] = useState<Array<Record<string, any>>>([]);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await apiFetch<{ rows: Array<Record<string, any>> }>(
-        `/api/outbox?status=${encodeURIComponent(status)}`,
-        token,
-      );
-      setRows(res.rows);
-      onError('');
-    } catch (e: any) {
-      onError(e?.message || 'Failed to load outbox');
-    }
-  }, [status, token, onError]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [{ rows }, load] = useDashboardData<{ rows: Array<Record<string, any>> }>(
+    `/api/outbox?status=${encodeURIComponent(status)}`,
+    token,
+    { rows: [] },
+    'Failed to load outbox',
+    onError,
+  );
 
   const retry = async (id: string) => {
     await apiFetch('/api/outbox/retry', token, {

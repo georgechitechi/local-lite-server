@@ -2,12 +2,16 @@ import {
   quoteIdent,
   type SqlDialect,
   type SqlExecutor,
-  type SyncChangeEvent,
-  type SyncEventBroker,
 } from 'local-lite/server';
-import { getCompactedFloor } from '../core/changes.js';
-import { importUserModule, resolveProjectFile } from '../core/resolve.js';
-import type { RuleContext, RowPredicate, RulesDictionary } from './rules.js';
+import { fetchDeltaChangePage } from '../core/changes.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
+import { clampLimit } from '../core/sql.js';
+import {
+  resolveOwnerColumn,
+  type RuleContext,
+  type RowPredicate,
+  type RulesDictionary,
+} from './rules.js';
 import type { SchemaDictionary, SchemaFieldType } from './schema.js';
 import { ClientError, fromDbRow, toDbValue } from './tableStorage.js';
 
@@ -67,15 +71,12 @@ export function resolveLensesFile(
 }
 
 export async function loadLensesFile(file: string): Promise<LensRegistry> {
-  const loaded = await importUserModule(file);
-  const mod = loaded.default;
-  if (mod instanceof Map) return mod as LensRegistry;
-  if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
-    throw new Error(
-      `${file} must export default defineLenses({ ... }).`,
-    );
-  }
-  return defineLenses(mod as Record<string, LensDefinition<any>>);
+  const mod = await loadModuleObject<LensRegistry | Record<string, LensDefinition<any>>>(
+    file,
+    'must export default defineLenses({ ... }).',
+    { allowMap: true },
+  );
+  return mod instanceof Map ? mod : defineLenses(mod);
 }
 
 export interface CompiledSqlFilter {
@@ -115,28 +116,9 @@ export function compileRlsSqlFilter(
   if (!auth.userId) {
     return { clauses: [], params: [], denied: true, needsJsCheck: false };
   }
-  if (preset === 'owner') {
-    if (Object.hasOwn(fields, 'owner_id')) {
-      return {
-        clauses: [`${q('owner_id')} = ?`],
-        params: [auth.userId],
-        denied: false,
-        needsJsCheck: false,
-      };
-    }
-    if (Object.hasOwn(fields, 'user_id')) {
-      return {
-        clauses: [`${q('user_id')} = ?`],
-        params: [auth.userId],
-        denied: false,
-        needsJsCheck: false,
-      };
-    }
-    return { clauses: [], params: [], denied: true, needsJsCheck: false };
-  }
-  if (preset.startsWith('owner:')) {
-    const col = preset.slice(6).trim();
-    if (!Object.hasOwn(fields, col)) {
+  if (preset === 'owner' || preset.startsWith('owner:')) {
+    const col = resolveOwnerColumn(preset, (c) => Object.hasOwn(fields, c));
+    if (!col) {
       return { clauses: [], params: [], denied: true, needsJsCheck: false };
     }
     return {
@@ -241,28 +223,12 @@ export async function getLensDeltas(opts: {
 
   const checkpoint =
     Number.isFinite(since) && since >= 0 ? Math.floor(since) : 0;
-  const safeLimit = Math.max(
-    1,
-    Math.min(2000, Math.floor(Number(limitOrDefault(opts.limit)) || 500)),
-  );
   const empty: LensDeltasResult = {
     changes: { timestamp: checkpoint, changes: [] },
     cursor: checkpoint,
     hasMore: false,
     serverTime: Date.now(),
   };
-
-  const compactedFloor = await getCompactedFloor(db);
-  if (compactedFloor > 0 && checkpoint > 0 && checkpoint < compactedFloor) {
-    return {
-      changes: { timestamp: compactedFloor, changes: [] },
-      cursor: compactedFloor,
-      hasMore: false,
-      resyncRequired: true,
-      minCheckpoint: compactedFloor,
-      serverTime: Date.now(),
-    };
-  }
 
   const readRule = !auth.isAdmin
     ? (rules[lens.table] ?? rules['*'])?.read
@@ -274,51 +240,22 @@ export async function getLensDeltas(opts: {
   const lensSql = compileLensWhereSql(lensFilter, fields, db.dialect);
   if (lensSql.empty) return empty;
 
-  const q = (name: string) => quoteIdent(name, db.dialect);
-  const changesTable = opts.changesTable ?? '_server_changes';
-
-  const raw = await db.query<{
-    table_name: string;
-    row_id: string;
-    ts: number;
-  }>(
-    `SELECT table_name, row_id, ${q('timestamp')} AS ts FROM ${q(changesTable)} ` +
-      `WHERE ${q('timestamp')} > ? AND project_id IS NULL AND table_name = ? ` +
-      `ORDER BY ${q('timestamp')} ASC LIMIT ${safeLimit + 1}`,
-    [checkpoint, lens.table],
-  );
-  const hasMore = raw.length > safeLimit;
-  const page = hasMore ? raw.slice(0, safeLimit) : raw;
-  if (!page.length) return empty;
-
-  const latest = new Map<string, { id: string; ts: number }>();
-  for (const c of page) {
-    const id = String(c.row_id);
-    latest.delete(id);
-    latest.set(id, { id, ts: Number(c.ts) });
-  }
-
-  const physicalTable = lens.table;
-  const ids = [...latest.keys()];
-  const rows = new Map<string, Record<string, any>>();
   const extraClauses = [...lensSql.clauses, ...rlsSql.clauses];
-  const extraParams = [...lensSql.params, ...rlsSql.params];
-  const extraWhere = extraClauses.length
-    ? ` AND ${extraClauses.join(' AND ')}`
-    : '';
-
-  for (let i = 0; i < ids.length; i += 400) {
-    const chunk = ids.slice(i, i + 400);
-    const found = await db.query<Record<string, any>>(
-      `SELECT * FROM ${q(physicalTable)} WHERE ${q('id')} IN (${chunk.map(() => '?').join(', ')})${extraWhere}`,
-      [...chunk, ...extraParams],
-    );
-    for (const r of found) rows.set(String(r.id), r);
-  }
+  const page = await fetchDeltaChangePage({
+    db,
+    tables: [lens.table],
+    checkpoint,
+    limit: clampLimit(opts.limit, 500, 2000),
+    changesTable: opts.changesTable,
+    extraWhere: extraClauses.length ? ` AND ${extraClauses.join(' AND ')}` : '',
+    extraParams: [...lensSql.params, ...rlsSql.params],
+  });
+  if (page.resync) return page.resync;
+  if (page.empty) return empty;
 
   const changes: LensDeltasResult['changes']['changes'] = [];
-  for (const entry of latest.values()) {
-    const row = rows.get(entry.id);
+  for (const entry of page.entries) {
+    const row = page.rows.get(`${entry.table}\u0000${entry.id}`);
     const gone = !row || Boolean(row.deleted);
     const payload = row
       ? projectColumns(fromDbRow(fields, row), lens.columns)
@@ -338,11 +275,10 @@ export async function getLensDeltas(opts: {
     });
   }
 
-  const cursor = Number(page[page.length - 1].ts);
   return {
-    changes: { timestamp: cursor, changes },
-    cursor,
-    hasMore,
+    changes: { timestamp: page.cursor, changes },
+    cursor: page.cursor,
+    hasMore: page.hasMore,
     serverTime: Date.now(),
   };
 }
@@ -423,171 +359,8 @@ export async function getLensSnapshot(opts: {
   });
 }
 
-/** Streams a lens snapshot as `application/x-ndjson` (header, rows, footer). */
-export async function streamLensSnapshot(opts: {
-  db: SqlExecutor;
-  schema: SchemaDictionary;
-  rules: RulesDictionary;
-  lens: LensDefinition<any>;
-  lensName: string;
-  args: Record<string, unknown>;
-  auth: RuleContext;
-  clockTable?: string;
-}): Promise<Response> {
-  const { checkpoint, rows } = await getLensSnapshot(opts);
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(
-        encoder.encode(
-          `${JSON.stringify({ type: 'header', lens: opts.lensName, checkpoint })}\n`,
-        ),
-      );
-      for (const row of rows) {
-        controller.enqueue(
-          encoder.encode(`${JSON.stringify({ type: 'row', row })}\n`),
-        );
-      }
-      controller.enqueue(
-        encoder.encode(
-          `${JSON.stringify({ type: 'footer', checkpoint, count: rows.length })}\n`,
-        ),
-      );
-      controller.close();
-    },
-  });
-
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/x-ndjson; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-    },
-  });
-}
-
-function limitOrDefault(limit?: number): number {
-  return limit ?? 500;
-}
-
-/** Returns true if a `SyncChangeEvent` can affect a lens with `filterCols`. */
-export function matchesLensEvent(
-  lens: Pick<LensDefinition<any>, 'table' | 'columns'>,
-  filterCols: string[],
-  ev: SyncChangeEvent,
-): boolean {
-  if (ev.tableName !== lens.table) return false;
-  if (
-    ev.op === 'patch' &&
-    ev.changedCols &&
-    filterCols.length > 0 &&
-    lens.columns &&
-    lens.columns.length > 0
-  ) {
-    return ev.changedCols.some(
-      (c) => filterCols.includes(c) || lens.columns!.includes(c),
-    );
-  }
-  return true;
-}
-
-/**
- * Streams live delta batches over SSE for a Sync Lens, coalescing bursts
- * and skipping events that cannot affect the lens's static filter.
- */
-export async function subscribeLens(opts: {
-  db: SqlExecutor;
-  schema: SchemaDictionary;
-  rules: RulesDictionary;
-  broker: SyncEventBroker;
-  lens: LensDefinition<any>;
-  args: Record<string, unknown>;
-  since: number;
-  auth: RuleContext;
-}): Promise<Response> {
-  const { lens, auth, args, broker } = opts;
-  const initial = await getLensDeltas({ ...opts });
-  let cursor = initial.cursor;
-  const filterCols = lens.where ? Object.keys(await lens.where({ auth }, args)) : [];
-
-  const encoder = new TextEncoder();
-  let cleanup: (() => void) | null = null;
-  let flushTimer: ReturnType<typeof setTimeout> | null = null;
-  let flushing = false;
-  let queued = false;
-
-  const stream = new ReadableStream({
-    start(controller) {
-      const send = (chunk: string) => {
-        try {
-          controller.enqueue(encoder.encode(chunk));
-        } catch {
-          cleanup?.();
-        }
-      };
-
-      send(`event: connected\ndata: ${JSON.stringify({ cursor })}\n\n`);
-      if (initial.changes.changes.length > 0) {
-        send(`event: deltas\ndata: ${JSON.stringify(initial)}\n\n`);
-      }
-
-      const flush = async () => {
-        flushTimer = null;
-        if (flushing) {
-          queued = true;
-          return;
-        }
-        flushing = true;
-        try {
-          const next = await getLensDeltas({ ...opts, since: cursor });
-          if (next.cursor > cursor) cursor = next.cursor;
-          if (next.changes.changes.length > 0) {
-            send(`event: deltas\ndata: ${JSON.stringify(next)}\n\n`);
-          }
-        } catch (err) {
-          send(
-            `event: error\ndata: ${JSON.stringify({ error: err instanceof Error ? err.message : 'Lens sync failed.' })}\n\n`,
-          );
-        } finally {
-          flushing = false;
-          if (queued) {
-            queued = false;
-            scheduleFlush();
-          }
-        }
-      };
-
-      const scheduleFlush = () => {
-        if (flushTimer) return;
-        flushTimer = setTimeout(() => void flush(), 15);
-      };
-
-      const unsub = broker.subscribe((ev) => {
-        if (matchesLensEvent(lens, filterCols, ev)) scheduleFlush();
-      });
-      const heartbeat = setInterval(() => send(': keep-alive\n\n'), 25_000);
-
-      cleanup = () => {
-        if (flushTimer) clearTimeout(flushTimer);
-        clearInterval(heartbeat);
-        unsub();
-        try {
-          controller.close();
-        } catch {}
-      };
-    },
-    cancel() {
-      cleanup?.();
-    },
-  });
-
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    },
-  });
-}
+export {
+  matchesLensEvent,
+  streamLensSnapshot,
+  subscribeLens,
+} from './lensStream.js';

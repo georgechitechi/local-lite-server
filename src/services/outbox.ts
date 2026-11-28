@@ -1,5 +1,5 @@
 import { quoteIdent, type SqlExecutor } from 'local-lite/server';
-import { importUserModule, resolveProjectFile } from '../core/resolve.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 
 export interface OutboxRecord {
   id: string;
@@ -146,12 +146,8 @@ export function resolveOutboxFile(
 export async function loadOutboxHandlers(
   file: string,
 ): Promise<Record<string, OutboxHandler>> {
-  const loaded = await importUserModule(file);
-  const mod = loaded.default;
-  if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
-    throw new Error(
-      `${file} must export default an object of { [topic]: handler }.`,
-    );
-  }
-  return mod as Record<string, OutboxHandler>;
+  return loadModuleObject<Record<string, OutboxHandler>>(
+    file,
+    'must export default an object of { [topic]: handler }.',
+  );
 }

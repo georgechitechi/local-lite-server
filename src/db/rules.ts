@@ -1,4 +1,4 @@
-import { importUserModule, resolveProjectFile } from '../core/resolve.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 
 export interface RuleContext {
   isAdmin: boolean;
@@ -100,13 +100,28 @@ export function resolveRulesFile(
   );
 }
 
-export async function loadRulesFile(file: string): Promise<RulesDictionary> {
-  const loaded = await importUserModule(file);
-  const mod = loaded.default;
-  if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
-    throw new Error(
-      `${file} must export default an object of { table: { read?, write?, delete? } }.`,
-    );
+export function resolveOwnerColumn(
+  preset: RulePreset,
+  hasColumn: (col: string) => boolean,
+): string | null {
+  if (preset === 'owner') {
+    return hasColumn('owner_id')
+      ? 'owner_id'
+      : hasColumn('user_id')
+        ? 'user_id'
+        : null;
   }
-  return normalizeRules(mod as RulesInputDictionary);
+  if (preset.startsWith('owner:')) {
+    const col = preset.slice(6).trim();
+    return hasColumn(col) ? col : null;
+  }
+  return null;
+}
+
+export async function loadRulesFile(file: string): Promise<RulesDictionary> {
+  const mod = await loadModuleObject<RulesInputDictionary>(
+    file,
+    'must export default an object of { table: { read?, write?, delete? } }.',
+  );
+  return normalizeRules(mod);
 }

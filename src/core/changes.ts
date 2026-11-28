@@ -233,3 +233,127 @@ export async function compactChangeLog(
     };
   });
 }
+
+export interface DeltaPageEntry {
+  table: string;
+  id: string;
+  ts: number;
+}
+
+export interface DeltaPageResult {
+  resync?: {
+    changes: { timestamp: number; changes: any[] };
+    cursor: number;
+    hasMore: boolean;
+    resyncRequired: true;
+    minCheckpoint: number;
+    serverTime: number;
+  };
+  empty: boolean;
+  cursor: number;
+  hasMore: boolean;
+  entries: DeltaPageEntry[];
+  rows: Map<string, Record<string, any>>;
+}
+
+/**
+ * Shared delta-sync query pipeline used by `TableSyncStorage.getDeltas` and `getLensDeltas`:
+ * checks `compacted_floor`, reads `_server_changes`, collapses repeated edits per row,
+ * and batch-fetches current rows in chunks of 400.
+ */
+export async function fetchDeltaChangePage(opts: {
+  db: SqlExecutor;
+  tables: string[];
+  checkpoint: number;
+  limit: number;
+  changesTable?: string;
+  clockTable?: string;
+  projectId?: string | null;
+  extraWhere?: string;
+  extraParams?: unknown[];
+}): Promise<DeltaPageResult> {
+  const {
+    db,
+    tables,
+    checkpoint,
+    limit,
+    changesTable = '_server_changes',
+    clockTable = '_server_sync_clock',
+    projectId = null,
+    extraWhere = '',
+    extraParams = [],
+  } = opts;
+  const emptyResult: DeltaPageResult = {
+    empty: true,
+    cursor: checkpoint,
+    hasMore: false,
+    entries: [],
+    rows: new Map(),
+  };
+  if (!tables.length) return emptyResult;
+
+  const compactedFloor = await getCompactedFloor(db, clockTable);
+  if (compactedFloor > 0 && checkpoint > 0 && checkpoint < compactedFloor) {
+    return {
+      ...emptyResult,
+      resync: {
+        changes: { timestamp: compactedFloor, changes: [] },
+        cursor: compactedFloor,
+        hasMore: false,
+        resyncRequired: true,
+        minCheckpoint: compactedFloor,
+        serverTime: Date.now(),
+      },
+    };
+  }
+
+  const q = (n: string) => quoteIdent(n, db.dialect);
+  const projectWhere = projectId ? 'project_id = ?' : 'project_id IS NULL';
+  const projectParams = projectId ? [projectId] : [];
+  const raw = await db.query<{ table_name: string; row_id: string; ts: number }>(
+    `SELECT table_name, row_id, ${q('timestamp')} AS ts FROM ${q(changesTable)} ` +
+      `WHERE ${q('timestamp')} > ? AND ${projectWhere} AND table_name IN (${tables.map(() => '?').join(', ')}) ` +
+      `ORDER BY ${q('timestamp')} ASC LIMIT ${limit + 1}`,
+    [checkpoint, ...projectParams, ...tables],
+  );
+  const hasMore = raw.length > limit;
+  const page = hasMore ? raw.slice(0, limit) : raw;
+  if (!page.length) return emptyResult;
+
+  const latest = new Map<string, DeltaPageEntry>();
+  for (const c of page) {
+    const key = `${c.table_name}\u0000${c.row_id}`;
+    latest.delete(key);
+    latest.set(key, {
+      table: c.table_name,
+      id: String(c.row_id),
+      ts: Number(c.ts),
+    });
+  }
+
+  const byTable = new Map<string, string[]>();
+  for (const e of latest.values()) {
+    const ids = byTable.get(e.table) ?? [];
+    ids.push(e.id);
+    byTable.set(e.table, ids);
+  }
+  const rows = new Map<string, Record<string, any>>();
+  for (const [table, ids] of byTable) {
+    for (let i = 0; i < ids.length; i += 400) {
+      const chunk = ids.slice(i, i + 400);
+      const found = await db.query<Record<string, any>>(
+        `SELECT * FROM ${q(table)} WHERE ${q('id')} IN (${chunk.map(() => '?').join(', ')})${extraWhere}`,
+        [...chunk, ...extraParams],
+      );
+      for (const r of found) rows.set(`${table}\u0000${r.id}`, r);
+    }
+  }
+
+  return {
+    empty: false,
+    cursor: Number(page[page.length - 1].ts),
+    hasMore,
+    entries: [...latest.values()],
+    rows,
+  };
+}

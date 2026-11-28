@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { apiFetch, useDashboardData } from '../api';
 
 export function AuthKeys({
   token,
@@ -9,29 +9,13 @@ export function AuthKeys({
   token: string;
   onError: (msg: string) => void;
 }) {
-  const [keys, setKeys] = useState<Array<Record<string, any>>>([]);
-  const [accounts, setAccounts] = useState<Array<Record<string, any>>>([]);
   const [name, setName] = useState('');
   const [role, setRole] = useState<'admin' | 'user'>('admin');
   const [createdKey, setCreatedKey] = useState('');
-
-  const load = useCallback(async () => {
-    try {
-      const res = await apiFetch<{
-        keys: Array<Record<string, any>>;
-        accounts: Array<Record<string, any>>;
-      }>('/api/auth', token);
-      setKeys(res.keys);
-      setAccounts(res.accounts);
-      onError('');
-    } catch (e: any) {
-      onError(e?.message || 'Failed to load auth data');
-    }
-  }, [token, onError]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [{ keys, accounts }, load] = useDashboardData<{
+    keys: Array<Record<string, any>>;
+    accounts: Array<Record<string, any>>;
+  }>('/api/auth', token, { keys: [], accounts: [] }, 'Failed to load auth data', onError);
 
   const createKey = async () => {
     if (!name.trim()) return;

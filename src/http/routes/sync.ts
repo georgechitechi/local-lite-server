@@ -11,6 +11,7 @@ import {
   subscribeLens,
   type LensRegistry,
 } from '../../db/lenses.js';
+import { clampLimit } from '../../core/sql.js';
 import type { RulesDictionary } from '../../db/rules.js';
 import type { SchemaDictionary } from '../../db/schema.js';
 import type { TableSyncStorage } from '../../db/tableStorage.js';
@@ -50,6 +51,26 @@ export function syncRoutes(deps: {
     }
   };
 
+  const resolveLensReq = async (
+    request: Request,
+    name: string,
+    allowQuery = false,
+  ) => {
+    const auth = await authCtx.resolveAuth(request, allowQuery);
+    if (!auth) return authCtx.unauthorized();
+    const lens = lenses.get(name);
+    if (!lens) {
+      return Response.json(
+        { error: `Lens "${name}" not found.` },
+        { status: 404 },
+      );
+    }
+    const url = new URL(request.url);
+    const args = parseLensArgs(url);
+    if (args instanceof Response) return args;
+    return { auth, lens, url, args };
+  };
+
   return {
     '/sync': {
       GET: async ({ request }: { request: Request }) => {
@@ -60,10 +81,7 @@ export function syncRoutes(deps: {
           .split(',')
           .map((t) => t.trim())
           .filter(Boolean);
-        const limit = Math.min(
-          Math.max(Number(url.searchParams.get('limit') || 500), 1),
-          2000,
-        );
+        const limit = clampLimit(url.searchParams.get('limit'));
         return authCtx.guard(async () => {
           const result = await storage.getDeltas(
             tables,
@@ -118,32 +136,19 @@ export function syncRoutes(deps: {
         request: Request;
         params: Record<string, string>;
       }) => {
-        const userAuth = await authCtx.resolveAuth(request);
-        if (!userAuth) return authCtx.unauthorized();
-        const lens = lenses.get(params.name);
-        if (!lens) {
-          return Response.json(
-            { error: `Lens "${params.name}" not found.` },
-            { status: 404 },
-          );
-        }
-        const url = new URL(request.url);
-        const argsOrErr = parseLensArgs(url);
-        if (argsOrErr instanceof Response) return argsOrErr;
-        const limit = Math.min(
-          Math.max(Number(url.searchParams.get('limit') || 500), 1),
-          2000,
-        );
+        const ctx = await resolveLensReq(request, params.name);
+        if (ctx instanceof Response) return ctx;
+        const limit = clampLimit(ctx.url.searchParams.get('limit'));
         return authCtx.guard(async () => {
           const result = await getLensDeltas({
             db,
             schema,
             rules,
-            lens,
-            args: argsOrErr,
-            since: Number(url.searchParams.get('since') || 0),
+            lens: ctx.lens,
+            args: ctx.args,
+            since: Number(ctx.url.searchParams.get('since') || 0),
             limit,
-            auth: userAuth,
+            auth: ctx.auth,
           });
           return Response.json({ success: true, ...result });
         });
@@ -157,28 +162,18 @@ export function syncRoutes(deps: {
         request: Request;
         params: Record<string, string>;
       }) => {
-        const userAuth = await authCtx.resolveAuth(request, true);
-        if (!userAuth) return authCtx.unauthorized();
-        const lens = lenses.get(params.name);
-        if (!lens) {
-          return Response.json(
-            { error: `Lens "${params.name}" not found.` },
-            { status: 404 },
-          );
-        }
-        const url = new URL(request.url);
-        const argsOrErr = parseLensArgs(url);
-        if (argsOrErr instanceof Response) return argsOrErr;
+        const ctx = await resolveLensReq(request, params.name, true);
+        if (ctx instanceof Response) return ctx;
         return authCtx.guard(() =>
           subscribeLens({
             db,
             schema,
             rules,
             broker,
-            lens,
-            args: argsOrErr,
-            since: Number(url.searchParams.get('since') || 0),
-            auth: userAuth,
+            lens: ctx.lens,
+            args: ctx.args,
+            since: Number(ctx.url.searchParams.get('since') || 0),
+            auth: ctx.auth,
           }),
         );
       },
@@ -191,28 +186,18 @@ export function syncRoutes(deps: {
         request: Request;
         params: Record<string, string>;
       }) => {
-        const userAuth = await authCtx.resolveAuth(request);
-        if (!userAuth) return authCtx.unauthorized();
-        const lens = lenses.get(params.name);
-        if (!lens) {
-          return Response.json(
-            { error: `Lens "${params.name}" not found.` },
-            { status: 404 },
-          );
-        }
-        const url = new URL(request.url);
-        const argsOrErr = parseLensArgs(url);
-        if (argsOrErr instanceof Response) return argsOrErr;
-        const format = url.searchParams.get('format');
+        const ctx = await resolveLensReq(request, params.name);
+        if (ctx instanceof Response) return ctx;
+        const format = ctx.url.searchParams.get('format');
         return authCtx.guard(async () => {
           if (format === 'json') {
             const snap = await getLensSnapshot({
               db,
               schema,
               rules,
-              lens,
-              args: argsOrErr,
-              auth: userAuth,
+              lens: ctx.lens,
+              args: ctx.args,
+              auth: ctx.auth,
             });
             return Response.json({ success: true, ...snap });
           }
@@ -220,10 +205,10 @@ export function syncRoutes(deps: {
             db,
             schema,
             rules,
-            lens,
+            lens: ctx.lens,
             lensName: params.name,
-            args: argsOrErr,
-            auth: userAuth,
+            args: ctx.args,
+            auth: ctx.auth,
           });
         });
       },

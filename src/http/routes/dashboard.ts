@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   quoteIdent,
   type SqlExecutor,
@@ -15,12 +13,14 @@ import {
   setRowDeleted,
   upsertTableRow,
 } from '../../core/changes.js';
+import { clampLimit } from '../../core/sql.js';
 import type { LensRegistry } from '../../db/lenses.js';
 import type { ProjectionRegistry } from '../../db/projections.js';
 import type { SchemaDictionary } from '../../db/schema.js';
 import { fromDbRow } from '../../db/tableStorage.js';
 import type { AuthContext } from '../authContext.js';
 import type { WsStats } from '../ws.js';
+import { serveDashboardAsset } from './dashboardAssets.js';
 
 export function dashboardRoutes(deps: {
   authCtx: AuthContext;
@@ -65,58 +65,36 @@ export function dashboardRoutes(deps: {
     return { auth };
   };
 
-  const MIME: Record<string, string> = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'application/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.png': 'image/png',
-    '.json': 'application/json; charset=utf-8',
-  };
-
-  const distDir =
-    [
-      path.resolve(import.meta.dirname, 'dashboard/dist'),
-      path.resolve(import.meta.dirname, '../../../dashboard/dist'),
-      path.resolve(process.cwd(), 'dashboard/dist'),
-    ].find((d) => fs.existsSync(path.join(d, 'index.html'))) ??
-    path.resolve(import.meta.dirname, '../../../dashboard/dist');
-
-  const serveAsset = async (relPath: string) => {
-    const clean = relPath.replace(/^\/+/, '') || 'index.html';
-    const target = path.resolve(distDir, clean);
-    if (
-      target.startsWith(distDir) &&
-      fs.existsSync(target) &&
-      fs.statSync(target).isFile()
-    ) {
-      const ext = path.extname(target);
-      return new Response(fs.readFileSync(target), {
-        status: 200,
-        headers: {
-          'Content-Type': MIME[ext] ?? 'application/octet-stream',
-        },
-      });
-    }
-    const indexFile = path.join(distDir, 'index.html');
-    if (fs.existsSync(indexFile)) {
-      return new Response(fs.readFileSync(indexFile), {
-        status: 200,
-        headers: { 'Content-Type': 'text/html; charset=utf-8' },
-      });
-    }
-    return new Response('Dashboard not built. Run: npm run build:dashboard', {
-      status: 503,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    });
-  };
+  const buildStatsPayload = (
+    cached: {
+      sync: { checkpoint: number; compactedFloor: number; changeLogCount: number };
+      outbox: { pending: number; delivered: number; deadLetter: number };
+      tables: Array<{ name: string; count: number }>;
+    },
+    now = Date.now(),
+  ) => ({
+    server: {
+      uptimeMs: now - startedAt,
+      dialect: settings.dialect,
+      multiInstance: settings.multiInstance,
+      nodeVersion: process.version,
+      memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
+    },
+    sync: cached.sync,
+    outbox: cached.outbox,
+    ws: getWsStats(),
+    tables: cached.tables,
+    commands: cmdRuntime.list(),
+    lenses: [...lenses.keys()],
+    projections: [...projections.keys()],
+  });
 
   return {
-    '/': { GET: () => serveAsset('index.html') },
+    '/': { GET: () => serveDashboardAsset('index.html') },
     '/assets/*': {
       GET: ({ request }: { request: Request }) => {
         const pathname = new URL(request.url).pathname;
-        return serveAsset(pathname.slice(1));
+        return serveDashboardAsset(pathname.slice(1));
       },
     },
     '/stats.json': {
@@ -127,22 +105,7 @@ export function dashboardRoutes(deps: {
         const force = new URL(request.url).searchParams.get('force') === '1';
         const now = Date.now();
         if (!force && statsCache && now < statsCache.expiresAt) {
-          return Response.json({
-            server: {
-              uptimeMs: now - startedAt,
-              dialect: settings.dialect,
-              multiInstance: settings.multiInstance,
-              nodeVersion: process.version,
-              memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
-            },
-            sync: statsCache.sync,
-            outbox: statsCache.outbox,
-            ws: getWsStats(),
-            tables: statsCache.tables,
-            commands: cmdRuntime.list(),
-            lenses: [...lenses.keys()],
-            projections: [...projections.keys()],
-          });
+          return Response.json(buildStatsPayload(statsCache, now));
         }
 
         let checkpoint = 0;
@@ -199,22 +162,7 @@ export function dashboardRoutes(deps: {
           tables,
         };
 
-        return Response.json({
-          server: {
-            uptimeMs: Date.now() - startedAt,
-            dialect: settings.dialect,
-            multiInstance: settings.multiInstance,
-            nodeVersion: process.version,
-            memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
-          },
-          sync,
-          outbox,
-          ws: getWsStats(),
-          tables,
-          commands: cmdRuntime.list(),
-          lenses: [...lenses.keys()],
-          projections: [...projections.keys()],
-        });
+        return Response.json(buildStatsPayload(statsCache));
       },
     },
     '/api/rows': {
@@ -227,7 +175,7 @@ export function dashboardRoutes(deps: {
         if (!fields) {
           return Response.json({ error: `Unknown table "${table}".` }, { status: 400 });
         }
-        const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 50), 1), 200);
+        const limit = clampLimit(url.searchParams.get('limit'), 50, 200);
         const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0);
         const includeDeleted = url.searchParams.get('includeDeleted') === '1';
         const where = includeDeleted ? '' : `WHERE ${q('deleted')} = ${notDeleted}`;
@@ -332,7 +280,7 @@ export function dashboardRoutes(deps: {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
-        const limit = Math.min(Math.max(Number(new URL(request.url).searchParams.get('limit') || 50), 1), 200);
+        const limit = clampLimit(new URL(request.url).searchParams.get('limit'), 50, 200);
         const rows = await db.query<Record<string, any>>(
           `SELECT id, table_name, row_id, ${q('timestamp')} AS ts FROM ${q('_server_changes')} ORDER BY ${q('timestamp')} DESC LIMIT ${limit}`,
         );

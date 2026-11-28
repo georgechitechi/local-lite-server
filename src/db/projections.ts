@@ -1,5 +1,5 @@
 import type { CommandAuth, CommandDb } from '../commands/types.js';
-import { importUserModule, resolveProjectFile } from '../core/resolve.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 
 export type ProjectionOp = 'insert' | 'patch' | 'remove';
 
@@ -71,13 +71,8 @@ export function resolveProjectionsFile(
 export async function loadProjectionsFile(
   file: string,
 ): Promise<ProjectionRegistry> {
-  const loaded = await importUserModule(file);
-  const mod = loaded.default;
-  if (mod instanceof Map) return mod as ProjectionRegistry;
-  if (!mod || typeof mod !== 'object' || Array.isArray(mod)) {
-    throw new Error(
-      `${file} must export default defineProjections({ ... }).`,
-    );
-  }
-  return defineProjections(mod as Record<string, ProjectionDef>);
+  const mod = await loadModuleObject<
+    ProjectionRegistry | Record<string, ProjectionDef>
+  >(file, 'must export default defineProjections({ ... }).', { allowMap: true });
+  return mod instanceof Map ? mod : defineProjections(mod);
 }

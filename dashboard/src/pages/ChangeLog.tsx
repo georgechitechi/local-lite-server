@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Minimize2 } from 'lucide-react';
-import { apiFetch, type StatsPayload } from '../api';
+import { apiFetch, useDashboardData, type StatsPayload } from '../api';
 
 export function ChangeLog({
   stats,
@@ -13,26 +13,15 @@ export function ChangeLog({
   onError: (msg: string) => void;
   onRefreshStats: () => Promise<void>;
 }) {
-  const [rows, setRows] = useState<Array<Record<string, any>>>([]);
   const [days, setDays] = useState('30');
   const [msg, setMsg] = useState('');
-
-  const load = useCallback(async () => {
-    try {
-      const res = await apiFetch<{ rows: Array<Record<string, any>> }>(
-        '/api/changes?limit=50',
-        token,
-      );
-      setRows(res.rows);
-      onError('');
-    } catch (e: any) {
-      onError(e?.message || 'Failed to load change log');
-    }
-  }, [token, onError]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [{ rows }, load] = useDashboardData<{ rows: Array<Record<string, any>> }>(
+    '/api/changes?limit=50',
+    token,
+    { rows: [] },
+    'Failed to load change log',
+    onError,
+  );
 
   const compact = async () => {
     try {

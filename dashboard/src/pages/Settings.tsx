@@ -75,7 +75,7 @@ export function Settings({
             checked={autoRefresh}
             onChange={(e) => onToggleAutoRefresh(e.target.checked)}
           />
-          Auto-refresh metrics every 5 seconds
+          Auto-refresh metrics every 15 seconds
         </label>
         {stats && (
           <div className="kpi-sub">

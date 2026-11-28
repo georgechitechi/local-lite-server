@@ -6,8 +6,23 @@ import {
   type ServerAuthUserRecord,
   type SqlExecutor,
 } from 'local-lite/server';
-import type { ServerSettings } from '../config.js';
-import { sendSmtpMail } from '../core/mailer.js';
+import type { ServerSettings, SmtpSettings } from '../config.js';
+
+async function sendSmtpMail(
+  smtp: SmtpSettings,
+  to: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const nodemailer: any = await import('nodemailer');
+  const transport = (nodemailer.default ?? nodemailer).createTransport({
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+  });
+  await transport.sendMail({ from: smtp.from, to, subject, text });
+}
 
 const num = (v: unknown) => (v == null ? null : Number(v));
 
@@ -138,10 +153,7 @@ export function createAuthStorage(
 export interface AuthService {
   enabled: boolean;
   handler: (request: Request) => Promise<Response>;
-  /** True when the bearer/query token is a valid, non-revoked user token. */
-  verifyToken: (token: string) => Promise<boolean>;
   verifyUser: (token: string) => Promise<{ id: string; email: string } | null>;
-  userCount: () => Promise<number>;
 }
 
 export function createAuthService(
@@ -150,17 +162,6 @@ export function createAuthService(
   projectId: string | null = null,
 ): AuthService {
   const storage = createAuthStorage(db, projectId);
-  const scopeWhere = projectId ? 'project_id = ?' : 'project_id IS NULL';
-  const scopeParams = projectId ? [projectId] : [];
-  const userCount = async () =>
-    Number(
-      (
-        await db.query<any>(
-          `SELECT COUNT(*) AS n FROM _local_auth_accounts WHERE ${scopeWhere}`,
-          scopeParams,
-        )
-      )[0]?.n ?? 0,
-    );
 
   if (!s.appSecret) {
     return {
@@ -170,9 +171,7 @@ export function createAuthService(
           { error: 'Accounts are disabled: set APP_SECRET to enable /auth.' },
           { status: 503 },
         ),
-      verifyToken: async () => false,
       verifyUser: async () => null,
-      userCount,
     };
   }
 
@@ -198,8 +197,6 @@ export function createAuthService(
   return {
     enabled: true,
     handler,
-    verifyToken: async (token) => Boolean(await verifyUser(token)),
     verifyUser,
-    userCount,
   };
 }

@@ -64,8 +64,6 @@ const CORE_TABLES: Record<string, TableDef> = {
       failed_login_attempts INT NOT NULL DEFAULT 0,
       locked_until BIGINT NULL,
       token_version INT NOT NULL DEFAULT 1,
-      console_role VARCHAR(32) NULL,
-      console_active {BOOL_FALSE},
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL
     `,

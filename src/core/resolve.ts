@@ -42,3 +42,20 @@ export async function importUserModule(file: string, query = ''): Promise<any> {
     throw err;
   }
 }
+
+/** Dynamically imports a user module, validates its default export, and returns it. */
+export async function loadModuleObject<T>(
+  file: string,
+  hint: string,
+  opts: { allowFunction?: boolean; allowMap?: boolean } = {},
+): Promise<T> {
+  const loaded = await importUserModule(file);
+  const mod = loaded.default;
+  if (opts.allowMap && mod instanceof Map) return mod as T;
+  const okType =
+    typeof mod === 'object' || (opts.allowFunction && typeof mod === 'function');
+  if (!mod || !okType || Array.isArray(mod)) {
+    throw new Error(`${file} ${hint}`);
+  }
+  return mod as T;
+}

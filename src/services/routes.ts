@@ -1,6 +1,6 @@
 import type { SqlExecutor, SyncEventBroker } from 'local-lite/server';
 import type { ServerSettings } from '../config.js';
-import { importUserModule, resolveProjectFile } from '../core/resolve.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 import type { CommandAuth } from '../commands/index.js';
 import type { SchemaDictionary } from '../db/schema.js';
 
@@ -36,16 +36,9 @@ export function resolveRoutesFile(
 export async function loadRoutesFile(
   file: string,
 ): Promise<CustomRoutesMap | CustomRoutesFactory> {
-  const loaded = await importUserModule(file);
-  const mod = loaded.default;
-  if (
-    !mod ||
-    (typeof mod !== 'object' && typeof mod !== 'function') ||
-    Array.isArray(mod)
-  ) {
-    throw new Error(
-      `${file} must export default an endpoints object or factory function.`,
-    );
-  }
-  return mod as CustomRoutesMap | CustomRoutesFactory;
+  return loadModuleObject<CustomRoutesMap | CustomRoutesFactory>(
+    file,
+    'must export default an endpoints object or factory function.',
+    { allowFunction: true },
+  );
 }

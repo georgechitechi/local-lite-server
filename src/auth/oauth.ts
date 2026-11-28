@@ -71,13 +71,7 @@ export async function handleOAuthTokenExchange(
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: forwarded.toString(),
     });
-    return new Response(await gRes.text(), {
-      status: gRes.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
+    return forwardJsonResponse(gRes);
   }
 
   if (url.pathname.endsWith('/github-token')) {
@@ -112,16 +106,20 @@ export async function handleOAuthTokenExchange(
       },
       body: forwarded.toString(),
     });
-    return new Response(await ghRes.text(), {
-      status: ghRes.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
+    return forwardJsonResponse(ghRes);
   }
 
   return Response.json({ error: 'Endpoint not found' }, { status: 404 });
+}
+
+async function forwardJsonResponse(upstream: Response): Promise<Response> {
+  return new Response(await upstream.text(), {
+    status: upstream.status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 function cacheUser(token: string, userId: string): { id: string } {

@@ -37,10 +37,6 @@ import { loadCommandsDir, watchCommandsDir } from './commands/index.js';
 import { createClusterBroker } from './core/broker.js';
 import { createApp, createHttpServer } from './server.js';
 
-async function tryCreateDatabase(s: ServerSettings): Promise<boolean> {
-  return ensureDatabaseExists(s);
-}
-
 function friendlyDbError(err: unknown, s: ServerSettings): unknown {
   const code = (err as { code?: string }).code;
   const msg = err instanceof Error ? err.message : String(err);
@@ -100,7 +96,7 @@ export async function migrate(
     const code = (err as { code?: string }).code;
     if (
       (code === 'ER_BAD_DB_ERROR' || code === '3D000') &&
-      (await tryCreateDatabase(s))
+      (await ensureDatabaseExists(s))
     ) {
       console.log(`[local-lite-server] created database "${s.db.database}"`);
       await applyAll();

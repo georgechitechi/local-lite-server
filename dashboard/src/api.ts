@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useState } from 'react';
+
 export interface StatsPayload {
   server: {
     uptimeMs: number;
@@ -62,4 +64,30 @@ export async function apiFetch<T = any>(
     throw new Error(data.error || `HTTP ${res.status}`);
   }
   return data;
+}
+
+/** Shared fetch-on-mount / reload hook with unified error reporting. */
+export function useDashboardData<T>(
+  path: string | null,
+  token: string,
+  initial: T,
+  fallbackError: string,
+  onError: (msg: string) => void,
+): [T, () => Promise<void>] {
+  const [data, setData] = useState<T>(initial);
+  const reload = useCallback(async () => {
+    if (!path) return;
+    try {
+      setData(await apiFetch<T>(path, token));
+      onError('');
+    } catch (e: any) {
+      onError(e?.message || fallbackError);
+    }
+  }, [path, token, fallbackError, onError]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  return [data, reload];
 }
