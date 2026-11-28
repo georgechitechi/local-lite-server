@@ -1,7 +1,41 @@
-import { Activity, Cpu, Database, Globe, History, Layers, MailCheck, Radio } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, ArrowRight, Copy, Cpu, Database, Globe, History, Layers, MailCheck, Radio, ShieldCheck } from 'lucide-react';
 import { useDashboardData, type StatsPayload } from '../api';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
+
+function Sparkline({ values, color }: { values: number[]; color: string }) {
+  const pts = values.length >= 2 ? values : [values[0] ?? 0, values[0] ?? 0];
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = max - min || 1;
+  const coords = pts.map((v, i) => {
+    const x = (i / (pts.length - 1)) * 100;
+    const y = 24 - ((v - min) / span) * 18 - 3;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const line = coords.join(' ');
+  const area = `0,26 ${line} 100,26`;
+
+  return (
+    <svg
+      viewBox="0 0 100 26"
+      preserveAspectRatio="none"
+      className="mt-2.5 h-6 w-full overflow-visible"
+      aria-hidden="true"
+    >
+      <polygon points={area} fill={color} fillOpacity={0.14} />
+      <polyline
+        fill="none"
+        stroke={color}
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={line}
+      />
+    </svg>
+  );
+}
 
 function fmtUptime(ms: number) {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
@@ -9,13 +43,78 @@ function fmtUptime(ms: number) {
   return `${(ms / 3_600_000).toFixed(1)}h`;
 }
 
-export function Overview({ stats, token }: { stats: StatsPayload; token: string }) {
+export function Overview({
+  stats,
+  token,
+  onOpenTable,
+  onToast,
+}: {
+  stats: StatsPayload;
+  token: string;
+  onOpenTable?: (table: string) => void;
+  onToast?: (msg: string) => void;
+}) {
   const [{ endpoints }] = useDashboardData<{
     endpoints: Array<{ method: string; path: string; group: string }>;
   }>('/api/endpoints', token, { endpoints: [] }, 'Failed to load endpoints', () => {});
 
+  const [history, setHistory] = useState<{
+    checkpoint: number[];
+    changes: number[];
+    ws: number[];
+    outbox: number[];
+    memory: number[];
+  }>({
+    checkpoint: [],
+    changes: [],
+    ws: [],
+    outbox: [],
+    memory: [],
+  });
+
+  useEffect(() => {
+    setHistory((prev) => ({
+      checkpoint: [...prev.checkpoint, stats.sync.checkpoint].slice(-20),
+      changes: [...prev.changes, stats.sync.changeLogCount].slice(-20),
+      ws: [...prev.ws, stats.ws.connectedClients].slice(-20),
+      outbox: [...prev.outbox, stats.outbox.pending].slice(-20),
+      memory: [...prev.memory, stats.server.memoryMb].slice(-20),
+    }));
+  }, [stats]);
+
+  const copyBaseUrl = () => {
+    void navigator.clipboard?.writeText(window.location.origin);
+    onToast?.(`Copied ${window.location.origin}`);
+  };
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1f2b40] bg-[#111927]/80 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[#8a9bb5]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+            <ShieldCheck size={15} /> Engine Healthy
+          </span>
+          <span>·</span>
+          <span>
+            Dialect: <strong className="text-[#e6edf7]">{stats.server.dialect}</strong>
+          </span>
+          <span>·</span>
+          <span>
+            Multi-instance:{' '}
+            <strong className="text-[#e6edf7]">
+              {stats.server.multiInstance ? 'enabled' : 'single-node'}
+            </strong>
+          </span>
+          <span>·</span>
+          <span>
+            Memory: <strong className="text-[#e6edf7]">{stats.server.memoryMb} MB</strong>
+          </span>
+        </div>
+        <button className="btn btn-sm" onClick={copyBaseUrl}>
+          <Copy size={13} /> Copy Base URL
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
           <div className="flex items-center justify-between text-xs font-medium text-[#8a9bb5]">
@@ -28,6 +127,7 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
           <div className="mt-1 text-xs text-[#8a9bb5]">
             Compacted floor: {stats.sync.compactedFloor}
           </div>
+          <Sparkline values={history.checkpoint} color="#38bdf8" />
         </div>
 
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
@@ -39,6 +139,7 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
             {stats.sync.changeLogCount}
           </div>
           <div className="mt-1 text-xs text-[#8a9bb5]">_server_changes rows</div>
+          <Sparkline values={history.changes} color="#38bdf8" />
         </div>
 
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
@@ -47,11 +148,13 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
             <Radio size={14} className="text-[#34d399]" />
           </div>
           <div className="mt-2 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {stats.ws.connectedClients} <span className="text-sm font-normal text-[#8a9bb5]">clients</span>
+            {stats.ws.connectedClients}{' '}
+            <span className="text-sm font-normal text-[#8a9bb5]">clients</span>
           </div>
           <div className="mt-1 text-xs text-[#8a9bb5]">
             {stats.ws.activeLensSubs} lens subs · {stats.ws.presenceRooms} rooms
           </div>
+          <Sparkline values={history.ws} color="#34d399" />
         </div>
 
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
@@ -60,11 +163,13 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
             <MailCheck size={14} className="text-[#fbbf24]" />
           </div>
           <div className="mt-2 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {stats.outbox.pending} <span className="text-sm font-normal text-[#8a9bb5]">pending</span>
+            {stats.outbox.pending}{' '}
+            <span className="text-sm font-normal text-[#8a9bb5]">pending</span>
           </div>
           <div className="mt-1 text-xs text-[#8a9bb5]">
             {stats.outbox.delivered} delivered · {stats.outbox.deadLetter} dead
           </div>
+          <Sparkline values={history.outbox} color="#fbbf24" />
         </div>
 
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
@@ -78,6 +183,7 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
           <div className="mt-1 text-xs text-[#8a9bb5]">
             {stats.server.dialect} · {stats.server.memoryMb} MB · {stats.server.nodeVersion}
           </div>
+          <Sparkline values={history.memory} color="#a78bfa" />
         </div>
       </div>
 
@@ -97,7 +203,18 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
               {
                 key: 'name',
                 header: 'Table',
-                render: (t) => <span className="font-mono text-xs">{t.name}</span>,
+                render: (t) =>
+                  onOpenTable ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTable(t.name)}
+                      className="inline-flex items-center gap-1.5 font-mono text-xs text-[#38bdf8] hover:underline"
+                    >
+                      {t.name} <ArrowRight size={11} />
+                    </button>
+                  ) : (
+                    <span className="font-mono text-xs">{t.name}</span>
+                  ),
               },
               {
                 key: 'count',

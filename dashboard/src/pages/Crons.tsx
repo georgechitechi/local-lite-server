@@ -1,7 +1,9 @@
-import { Clock, Play } from 'lucide-react';
+import { useState } from 'react';
+import { Clock, Eye, Play } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
+import { SlideOver } from '../components/SlideOver';
 
 interface CronRow {
   name: string;
@@ -20,6 +22,7 @@ export function Crons({
   token: string;
   onError: (msg: string) => void;
 }) {
+  const [inspectJob, setInspectJob] = useState<CronRow | null>(null);
   const [{ rows }, load] = useDashboardData<{ rows: CronRow[] }>(
     '/api/crons',
     token,
@@ -75,14 +78,9 @@ export function Crons({
                     ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
                     : 'border-[#1f2b40] bg-[#0c121e] text-[#8a9bb5]';
               return (
-                <div>
-                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
-                    {r.lastStatus ?? (r.enabled ? 'scheduled' : 'disabled')}
-                  </span>
-                  {r.lastError && (
-                    <div className="mt-1 text-xs text-rose-400">{r.lastError}</div>
-                  )}
-                </div>
+                <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+                  {r.lastStatus ?? (r.enabled ? 'scheduled' : 'disabled')}
+                </span>
               );
             },
           },
@@ -109,13 +107,60 @@ export function Crons({
             header: 'Actions',
             align: 'right',
             render: (r) => (
-              <button className="btn btn-sm" onClick={() => void runNow(r.name)}>
-                <Play size={12} /> Run now
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button className="btn btn-sm" onClick={() => setInspectJob(r)}>
+                  <Eye size={12} /> Details
+                </button>
+                <button className="btn btn-primary btn-sm" onClick={() => void runNow(r.name)}>
+                  <Play size={12} /> Run now
+                </button>
+              </div>
             ),
           },
         ]}
       />
+
+      <SlideOver
+        open={inspectJob !== null}
+        title={inspectJob ? `Cron: ${inspectJob.name}` : 'Cron Details'}
+        subtitle={inspectJob ? `Schedule: ${inspectJob.schedule}` : undefined}
+        onClose={() => setInspectJob(null)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setInspectJob(null)}>
+              Close
+            </button>
+            {inspectJob && (
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  await runNow(inspectJob.name);
+                  setInspectJob(null);
+                }}
+              >
+                <Play size={14} /> Run Now
+              </button>
+            )}
+          </>
+        }
+      >
+        {inspectJob && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 p-3 space-y-1.5">
+              <div><span className="text-[#8a9bb5]">Enabled:</span> {inspectJob.enabled ? 'Yes' : 'No'}</div>
+              <div><span className="text-[#8a9bb5]">Last Status:</span> {inspectJob.lastStatus ?? '—'}</div>
+              <div><span className="text-[#8a9bb5]">Last Run:</span> {inspectJob.lastRunAt ? new Date(inspectJob.lastRunAt).toLocaleString() : 'Never'}</div>
+              <div><span className="text-[#8a9bb5]">Next Run:</span> {inspectJob.nextRunAt ? new Date(inspectJob.nextRunAt).toLocaleString() : '—'}</div>
+            </div>
+            {inspectJob.lastError && (
+              <div>
+                <div className="mb-1 text-xs font-semibold text-rose-300">Last Error</div>
+                <pre className="code border-rose-500/35 text-rose-300">{inspectJob.lastError}</pre>
+              </div>
+            )}
+          </div>
+        )}
+      </SlideOver>
     </PageCard>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { FolderArchive, FolderPlus, HardDrive, Trash2 } from 'lucide-react';
+import { Download, FolderArchive, FolderPlus, HardDrive, Trash2, Upload } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
@@ -42,6 +43,15 @@ export function Storage({
   const [showCreate, setShowCreate] = useState(false);
   const [bucketName, setBucketName] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
+  const [showUpload, setShowUpload] = useState(false);
+  const [uploadBucket, setUploadBucket] = useState('default');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    type: 'bucket' | 'file';
+    key: string;
+    label: string;
+  } | null>(null);
 
   const query = `/api/storage?limit=${pageSize}&offset=${page * pageSize}${
     selectedBucket ? `&bucket=${encodeURIComponent(selectedBucket)}` : ''
@@ -99,6 +109,55 @@ export function Storage({
       await load();
     } catch (e: any) {
       onError(e?.message || 'Failed to delete file');
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!uploadFile) return;
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append('bucket', uploadBucket || buckets[0]?.name || 'default');
+      form.append('file', uploadFile);
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch('/api/storage/upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      setShowUpload(false);
+      setUploadFile(null);
+      onToast?.(`Uploaded "${uploadFile.name}"`);
+      await load();
+    } catch (e: any) {
+      onError(e?.message || 'Upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const downloadFile = async (key: string, name: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`/api/storage/file?key=${encodeURIComponent(key)}`, {
+        credentials: 'include',
+        headers,
+      });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      onError(e?.message || 'Download failed');
     }
   };
 
@@ -194,7 +253,9 @@ export function Storage({
                   </button>
                   <button
                     className="btn btn-danger btn-sm"
-                    onClick={() => void deleteBucket(b.name)}
+                    onClick={() =>
+                      setConfirmDelete({ type: 'bucket', key: b.name, label: b.name })
+                    }
                   >
                     <Trash2 size={12} /> Delete
                   </button>
@@ -210,17 +271,29 @@ export function Storage({
         subtitle={selectedBucket ? `Filtered by bucket: ${selectedBucket}` : 'All buckets'}
         icon={<FolderArchive size={16} />}
         actions={
-          selectedBucket ? (
+          <>
+            {selectedBucket && (
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedBucket('');
+                  setPage(0);
+                }}
+              >
+                Show All Buckets
+              </button>
+            )}
             <button
-              className="btn btn-sm"
+              className="btn btn-primary btn-sm"
               onClick={() => {
-                setSelectedBucket('');
-                setPage(0);
+                setUploadBucket(selectedBucket || buckets[0]?.name || 'default');
+                setUploadFile(null);
+                setShowUpload(true);
               }}
             >
-              Show All Buckets
+              <Upload size={14} /> Upload File
             </button>
-          ) : undefined
+          </>
         }
       >
         <DataTable
@@ -267,12 +340,26 @@ export function Storage({
               header: 'Actions',
               align: 'right',
               render: (f) => (
-                <button
-                  className="btn btn-danger btn-sm"
-                  onClick={() => void deleteFile(f.storage_key)}
-                >
-                  <Trash2 size={12} /> Delete
-                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void downloadFile(f.storage_key, f.name)}
+                  >
+                    <Download size={12} /> Download
+                  </button>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() =>
+                      setConfirmDelete({
+                        type: 'file',
+                        key: f.storage_key,
+                        label: f.name,
+                      })
+                    }
+                  >
+                    <Trash2 size={12} /> Delete
+                  </button>
+                </div>
               ),
             },
           ]}
@@ -323,6 +410,67 @@ export function Storage({
           </select>
         </label>
       </SlideOver>
+
+      <SlideOver
+        open={showUpload}
+        title="Upload File"
+        subtitle="Store a file in a bucket"
+        onClose={() => setShowUpload(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setShowUpload(false)}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!uploadFile || uploading}
+              onClick={() => void handleUpload()}
+            >
+              <Upload size={14} /> {uploading ? 'Uploading...' : 'Upload File'}
+            </button>
+          </>
+        }
+      >
+        <label className="grid gap-1.5 text-xs">
+          <span className="text-[#8a9bb5]">Target Bucket</span>
+          <select
+            className="select"
+            value={uploadBucket}
+            onChange={(e) => setUploadBucket(e.target.value)}
+          >
+            {buckets.length === 0 ? (
+              <option value="default">default</option>
+            ) : (
+              buckets.map((b) => (
+                <option key={b.name} value={b.name}>
+                  {b.name} ({b.visibility})
+                </option>
+              ))
+            )}
+          </select>
+        </label>
+        <label className="grid gap-1.5 text-xs">
+          <span className="text-[#8a9bb5]">Select File</span>
+          <input
+            type="file"
+            className="input"
+            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+          />
+        </label>
+      </SlideOver>
+
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={confirmDelete?.type === 'bucket' ? 'Delete Bucket' : 'Delete File'}
+        description={`Delete ${confirmDelete?.type} "${confirmDelete?.label}"?`}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={async () => {
+          if (!confirmDelete) return;
+          if (confirmDelete.type === 'bucket') await deleteBucket(confirmDelete.key);
+          else await deleteFile(confirmDelete.key);
+          setConfirmDelete(null);
+        }}
+      />
     </div>
   );
 }

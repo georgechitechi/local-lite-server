@@ -7,6 +7,7 @@ import {
   type SqlExecutor,
   type SyncEventBroker,
 } from 'local-lite/server';
+import { hashPassword, verifyPassword } from 'local-lite/auth/local';
 import type { ApiKeyService } from '../../auth/apiKeys.js';
 import type { CommandRuntime } from '../../commands/index.js';
 import type { ServerSettings } from '../../config.js';
@@ -840,6 +841,169 @@ export function dashboardRoutes(deps: {
           return Response.json({ success: true });
         }
         return Response.json({ error: 'bucket or key required.' }, { status: 400 });
+      },
+    },
+    '/api/storage/upload': {
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const form = await request.formData().catch(() => null);
+        const file = form?.get('file');
+        const bucket = String(form?.get('bucket') ?? 'default')
+          .trim()
+          .toLowerCase();
+        if (!(file instanceof File)) {
+          return Response.json({ error: 'file is required.' }, { status: 400 });
+        }
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(bucket)) {
+          return Response.json({ error: 'Invalid bucket name.' }, { status: 400 });
+        }
+        const uploadRoot = path.resolve(settings.uploadDir);
+        const safeName = path.basename(file.name || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const storageKey = `${bucket}/${crypto.randomUUID()}-${safeName}`;
+        const target = path.resolve(uploadRoot, storageKey);
+        if (!target.startsWith(uploadRoot)) {
+          return Response.json({ error: 'Invalid path.' }, { status: 400 });
+        }
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        const buf = Buffer.from(await file.arrayBuffer());
+        fs.writeFileSync(target, buf);
+        const now = Date.now();
+        const id = crypto.randomUUID();
+        const mimeType = file.type || 'application/octet-stream';
+        await db.execute(
+          'INSERT INTO _lls_storage_files (id, project_id, storage_key, bucket, name, mime_type, size_bytes, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
+          [id, storageKey, bucket, file.name || safeName, mimeType, buf.byteLength, now],
+        );
+        return Response.json(
+          {
+            success: true,
+            file: {
+              id,
+              storage_key: storageKey,
+              bucket,
+              name: file.name || safeName,
+              mime_type: mimeType,
+              size_bytes: buf.byteLength,
+              created_at: now,
+            },
+          },
+          { status: 201 },
+        );
+      },
+    },
+    '/api/storage/file': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const key = new URL(request.url).searchParams.get('key') || '';
+        const uploadRoot = path.resolve(settings.uploadDir);
+        const target = path.resolve(uploadRoot, key);
+        if (!key || !target.startsWith(uploadRoot) || !fs.existsSync(target)) {
+          return Response.json({ error: 'File not found.' }, { status: 404 });
+        }
+        return new Response(fs.readFileSync(target), {
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-disposition': `attachment; filename="${path.basename(target)}"`,
+          },
+        });
+      },
+    },
+    '/api/profile': {
+      GET: async ({ request }: { request: Request }) => {
+        const session = await adminSession.authenticate(request);
+        if (!session) return authCtx.unauthorized();
+        if (!session.userId) {
+          return Response.json({
+            profile: {
+              id: null,
+              email: 'API Key Session',
+              displayName: 'System Admin',
+              consoleRole: session.consoleRole,
+              createdAt: null,
+              updatedAt: null,
+            },
+          });
+        }
+        const [u] = await db.query<any>(
+          'SELECT id, email, display_name, console_role, created_at, updated_at FROM _local_auth_accounts WHERE id = ? LIMIT 1',
+          [session.userId],
+        );
+        if (!u) return authCtx.unauthorized();
+        return Response.json({
+          profile: {
+            id: String(u.id),
+            email: String(u.email),
+            displayName: u.display_name ? String(u.display_name) : '',
+            consoleRole: String(u.console_role ?? session.consoleRole),
+            createdAt: Number(u.created_at),
+            updatedAt: Number(u.updated_at),
+          },
+        });
+      },
+      POST: async ({ request }: { request: Request }) => {
+        const session = await adminSession.authenticate(request);
+        if (!session) return authCtx.unauthorized();
+        if (!session.userId) {
+          return Response.json(
+            { error: 'Profile updates require an email console account.' },
+            { status: 400 },
+          );
+        }
+        const body = (await request.json().catch(() => ({}))) as {
+          displayName?: string;
+          currentPassword?: string;
+          newPassword?: string;
+        };
+        const now = Date.now();
+        if (body.newPassword) {
+          if (body.newPassword.length < 8) {
+            return Response.json(
+              { error: 'New password must be at least 8 characters.' },
+              { status: 400 },
+            );
+          }
+          const [u] = await db.query<any>(
+            'SELECT password_hash, salt, iterations, algorithm FROM _local_auth_accounts WHERE id = ? LIMIT 1',
+            [session.userId],
+          );
+          if (!u) return authCtx.unauthorized();
+          const ok = await verifyPassword(
+            String(body.currentPassword ?? ''),
+            u.password_hash,
+            u.salt,
+            Number(u.iterations),
+            u.algorithm,
+          );
+          if (!ok) {
+            return Response.json(
+              { error: 'Current password is incorrect.' },
+              { status: 401 },
+            );
+          }
+          const hashed = await hashPassword(body.newPassword, {
+            iterations: 100_000,
+          });
+          await db.execute(
+            'UPDATE _local_auth_accounts SET password_hash = ?, salt = ?, iterations = ?, algorithm = ?, updated_at = ? WHERE id = ?',
+            [
+              hashed.hash,
+              hashed.salt,
+              hashed.iterations,
+              hashed.algorithm,
+              now,
+              session.userId,
+            ],
+          );
+        }
+        if (body.displayName !== undefined) {
+          await db.execute(
+            'UPDATE _local_auth_accounts SET display_name = ?, updated_at = ? WHERE id = ?',
+            [String(body.displayName).trim() || null, now, session.userId],
+          );
+        }
+        return Response.json({ success: true });
       },
     },
   };

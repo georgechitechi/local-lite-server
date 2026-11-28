@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Ban, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
@@ -18,6 +19,11 @@ export function AuthKeys({
   const [expiryDays, setExpiryDays] = useState<string>('30');
   const [createdKey, setCreatedKey] = useState('');
   const [search, setSearch] = useState('');
+  const [confirmTarget, setConfirmTarget] = useState<{
+    type: 'key' | 'user';
+    id: string;
+    label: string;
+  } | null>(null);
 
   const [{ keys, accounts }, load] = useDashboardData<{
     keys: Array<Record<string, any>>;
@@ -149,7 +155,12 @@ export function AuthKeys({
                       <Ban size={12} /> Revoke
                     </button>
                   )}
-                  <button className="btn btn-danger btn-sm" onClick={() => void deleteKey(k.id)}>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() =>
+                      setConfirmTarget({ type: 'key', id: String(k.id), label: String(k.name) })
+                    }
+                  >
                     <Trash2 size={12} /> Delete
                   </button>
                 </div>
@@ -259,7 +270,13 @@ export function AuthKeys({
                     </button>
                     <button
                       className="btn btn-danger btn-sm"
-                      onClick={() => void manageUser(a.id, 'delete')}
+                      onClick={() =>
+                        setConfirmTarget({
+                          type: 'user',
+                          id: String(a.id),
+                          label: String(a.email),
+                        })
+                      }
                     >
                       <Trash2 size={12} /> Delete
                     </button>
@@ -348,6 +365,19 @@ export function AuthKeys({
           </div>
         )}
       </SlideOver>
+
+      <ConfirmDialog
+        open={confirmTarget !== null}
+        title={confirmTarget?.type === 'key' ? 'Delete API Key' : 'Delete User Account'}
+        description={`Permanently delete ${confirmTarget?.type === 'key' ? 'API key' : 'user'} "${confirmTarget?.label}"? This action cannot be undone.`}
+        onCancel={() => setConfirmTarget(null)}
+        onConfirm={async () => {
+          if (!confirmTarget) return;
+          if (confirmTarget.type === 'key') await deleteKey(confirmTarget.id);
+          else await manageUser(confirmTarget.id, 'delete');
+          setConfirmTarget(null);
+        }}
+      />
     </div>
   );
 }

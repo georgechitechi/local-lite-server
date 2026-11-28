@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
@@ -26,6 +27,7 @@ export function EnvVars({
   const [keyInput, setKeyInput] = useState('');
   const [valueInput, setValueInput] = useState('');
   const [isSecret, setIsSecret] = useState(false);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
   const [{ vars }, load] = useDashboardData<{ vars: EnvVarRecord[] }>(
     '/api/env',
@@ -134,7 +136,7 @@ export function EnvVars({
                 </button>
                 <button
                   className="btn btn-danger btn-sm"
-                  onClick={() => void deleteVar(v.key)}
+                  onClick={() => setConfirmKey(v.key)}
                 >
                   <Trash2 size={12} /> Delete
                 </button>
@@ -197,6 +199,19 @@ export function EnvVars({
           Mask value as secret
         </label>
       </SlideOver>
+
+      <ConfirmDialog
+        open={confirmKey !== null}
+        title="Delete Environment Variable"
+        description={`Remove "${confirmKey}" from _lls_env_vars?`}
+        onCancel={() => setConfirmKey(null)}
+        onConfirm={async () => {
+          if (confirmKey) {
+            await deleteVar(confirmKey);
+            setConfirmKey(null);
+          }
+        }}
+      />
     </PageCard>
   );
 }

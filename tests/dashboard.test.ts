@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrations.js';
@@ -160,12 +163,14 @@ describe('Full v2 Dashboard & APIs', () => {
 
 describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
   it('supports HTML SPA serving, JSON status probe, bootstrap, signup, email login, apiKey login, cookie auth, and logout', async () => {
+    const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lls-uploads-'));
     const settings = loadSettings({
       DB_DIALECT: 'sqlite',
       DB_NAME: ':memory:',
       SERVER_API_KEY: 'admin-key',
       APP_SECRET: 'super-secret',
       ALLOW_CONSOLE_SIGNUP: 'true',
+      UPLOAD_DIR: uploadDir,
     });
     const { executor: db, close } = await createDatabase(settings);
     const appSchema = normalizeSchema({ notes: { title: 'string' } });
@@ -290,6 +295,34 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     );
     expect(keyLogin.status).toBe(400);
 
+    // Profile GET + POST (displayName) using session cookie
+    const goodCookie = (goodLogin.headers.get('set-cookie') || '').split(';')[0];
+    const prof1 = (await (
+      await app.fetch(
+        new Request('http://localhost/api/profile', {
+          headers: { Cookie: goodCookie },
+        }),
+      )
+    ).json()) as any;
+    expect(prof1.profile.email).toBe('owner@example.com');
+
+    const profUpd = await app.fetch(
+      new Request('http://localhost/api/profile', {
+        method: 'POST',
+        headers: { Cookie: goodCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Root Owner' }),
+      }),
+    );
+    expect(profUpd.status).toBe(200);
+    const prof2 = (await (
+      await app.fetch(
+        new Request('http://localhost/api/profile', {
+          headers: { Cookie: goodCookie },
+        }),
+      )
+    ).json()) as any;
+    expect(prof2.profile.displayName).toBe('Root Owner');
+
     // 7. Logout clears cookie
     const logoutRes = await app.fetch(
       new Request('http://localhost/logout', {
@@ -314,6 +347,37 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
       await app.fetch(new Request('http://localhost/api/storage', { headers: adminHdr }))
     ).json()) as any;
     expect(storageList.buckets[0].name).toBe('avatars');
+
+    // Multipart upload, download & delete
+    const form = new FormData();
+    form.append('bucket', 'avatars');
+    form.append('file', new File(['hello-bytes'], 'avatar.txt', { type: 'text/plain' }));
+    const upRes = await app.fetch(
+      new Request('http://localhost/api/storage/upload', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer admin-key' },
+        body: form,
+      }),
+    );
+    expect(upRes.status).toBe(201);
+    const upBody = (await upRes.json()) as any;
+    expect(upBody.file.name).toBe('avatar.txt');
+
+    const dlRes = await app.fetch(
+      new Request(`http://localhost/api/storage/file?key=${encodeURIComponent(upBody.file.storage_key)}`, {
+        headers: { Authorization: 'Bearer admin-key' },
+      }),
+    );
+    expect(dlRes.status).toBe(200);
+    expect(await dlRes.text()).toBe('hello-bytes');
+
+    const delFile = await app.fetch(
+      new Request(`http://localhost/api/storage?key=${encodeURIComponent(upBody.file.storage_key)}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer admin-key' },
+      }),
+    );
+    expect(delFile.status).toBe(200);
 
     const mkEnv = await app.fetch(
       new Request('http://localhost/api/env', {
@@ -342,5 +406,6 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     expect(roleRes.status).toBe(200);
 
     await close();
+    fs.rmSync(uploadDir, { recursive: true, force: true });
   });
 });

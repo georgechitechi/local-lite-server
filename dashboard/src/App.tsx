@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Clock,
@@ -13,10 +13,11 @@ import {
   Pause,
   Play,
   Plus,
-  RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Sliders,
   Terminal,
+  User,
   X,
   Zap,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import {
 } from './api';
 import { AuthKeys } from './pages/AuthKeys';
 import { Backups } from './pages/Backups';
+import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import { SlideOver } from './components/SlideOver';
 import { ChangeLog } from './pages/ChangeLog';
 import { Commands } from './pages/Commands';
@@ -40,6 +42,7 @@ import { Lenses } from './pages/Lenses';
 import { LoginGate } from './pages/LoginGate';
 import { Outbox } from './pages/Outbox';
 import { Overview } from './pages/Overview';
+import { Profile } from './pages/Profile';
 import { Settings } from './pages/Settings';
 import { Storage } from './pages/Storage';
 
@@ -55,25 +58,46 @@ type PageId =
   | 'storage'
   | 'backups'
   | 'env'
+  | 'profile'
   | 'settings';
 
-const NAV: Array<{ id: PageId; label: string; icon: typeof Activity }> = [
-  { id: 'overview', label: 'Overview', icon: Activity },
-  { id: 'data', label: 'Data Browser', icon: Database },
-  { id: 'lenses', label: 'Sync Lenses & WS', icon: Layers },
-  { id: 'commands', label: 'Commands', icon: Terminal },
-  { id: 'outbox', label: 'Outbox Queue', icon: MailCheck },
-  { id: 'crons', label: 'Scheduled Jobs', icon: Clock },
-  { id: 'changelog', label: 'Change Log', icon: History },
-  { id: 'auth', label: 'Auth & API Keys', icon: KeyRound },
-  { id: 'storage', label: 'Storage', icon: FolderArchive },
-  { id: 'backups', label: 'Backups', icon: HardDrive },
-  { id: 'env', label: 'Env Vars', icon: Sliders },
+const NAV_GROUPS: Array<{
+  label: string;
+  items: Array<{ id: PageId; label: string; icon: typeof Activity }>;
+}> = [
+  {
+    label: 'Sync Engine',
+    items: [
+      { id: 'overview', label: 'Overview', icon: Activity },
+      { id: 'data', label: 'Data Browser', icon: Database },
+      { id: 'lenses', label: 'Sync Lenses & WS', icon: Layers },
+      { id: 'changelog', label: 'Change Log', icon: History },
+    ],
+  },
+  {
+    label: 'Automation',
+    items: [
+      { id: 'commands', label: 'Commands', icon: Terminal },
+      { id: 'outbox', label: 'Outbox Queue', icon: MailCheck },
+      { id: 'crons', label: 'Scheduled Jobs', icon: Clock },
+    ],
+  },
+  {
+    label: 'Platform',
+    items: [
+      { id: 'auth', label: 'Auth & API Keys', icon: KeyRound },
+      { id: 'storage', label: 'Storage', icon: FolderArchive },
+      { id: 'backups', label: 'Backups', icon: HardDrive },
+      { id: 'env', label: 'Env Vars', icon: Sliders },
+    ],
+  },
 ];
+
+const NAV = NAV_GROUPS.flatMap((g) => g.items);
 
 function readHashPage(): PageId {
   const h = window.location.hash.replace(/^#/, '') as PageId;
-  if (h === 'settings') return 'settings';
+  if (h === 'settings' || h === 'profile') return h;
   return NAV.some((n) => n.id === h) ? h : 'overview';
 }
 
@@ -84,13 +108,26 @@ export function App() {
   const [stats, setStats] = useState<StatsPayload | null>(null);
   const [error, setError] = useState<string>('');
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [lastUpdated, setLastUpdated] = useState<string>('');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
   const [project, setProject] = useState<string>(getActiveProject);
   const [showCreateProject, setShowCreateProject] = useState<boolean>(false);
   const [newProjectSlug, setNewProjectSlug] = useState<string>('');
   const [toast, setToast] = useState<string>('');
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
+  const [selectedTable, setSelectedTable] = useState<string | undefined>(undefined);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -129,7 +166,6 @@ export function App() {
         );
         setStats(next);
         setError('');
-        setLastUpdated(new Date().toLocaleTimeString());
       } catch (e: any) {
         setStats(null);
         setError(
@@ -171,14 +207,74 @@ export function App() {
     setMobileNavOpen(false);
   };
 
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    const items: PaletteItem[] = [
+      ...NAV.map(({ id, label, icon: Icon }) => ({
+        id: `page:${id}`,
+        label,
+        category: 'Page',
+        icon: <Icon size={14} />,
+        onSelect: () => navigate(id),
+      })),
+      {
+        id: 'page:profile',
+        label: 'My Profile',
+        category: 'Account',
+        icon: <User size={14} />,
+        onSelect: () => navigate('profile'),
+      },
+      {
+        id: 'page:settings',
+        label: 'Settings',
+        category: 'Page',
+        icon: <SettingsIcon size={14} />,
+        onSelect: () => navigate('settings'),
+      },
+    ];
+    if (stats) {
+      for (const t of stats.tables) {
+        items.push({
+          id: `table:${t.name}`,
+          label: t.name,
+          category: 'Table',
+          icon: <Database size={14} />,
+          onSelect: () => {
+            setSelectedTable(t.name);
+            navigate('data');
+          },
+        });
+      }
+      for (const c of stats.commands) {
+        items.push({
+          id: `cmd:${c.name}`,
+          label: c.name,
+          category: 'Command',
+          icon: <Terminal size={14} />,
+          onSelect: () => navigate('commands'),
+        });
+      }
+      for (const l of stats.lenses) {
+        items.push({
+          id: `lens:${l}`,
+          label: l,
+          category: 'Lens',
+          icon: <Layers size={14} />,
+          onSelect: () => navigate('lenses'),
+        });
+      }
+    }
+    return items;
+  }, [stats]);
+
   if (!authenticated || (!stats && error)) {
     return (
       <LoginGate
         externalError={error}
-        onAuthenticated={({ token: nextToken }) => {
+        onAuthenticated={({ token: nextToken, email }) => {
           if (nextToken !== undefined) {
             setToken(nextToken);
           }
+          if (email !== undefined) setAdminEmail(email);
           setAuthenticated(true);
           setError('');
         }}
@@ -220,6 +316,17 @@ export function App() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <button
+            className="btn btn-sm max-sm:hidden"
+            onClick={() => setPaletteOpen(true)}
+            title="Command Palette (Ctrl+K)"
+          >
+            <Search size={13} />
+            <span className="text-[#8a9bb5]">Jump...</span>
+            <kbd className="rounded border border-[#1f2b40] bg-[#0c121e] px-1 text-[10px] text-[#8a9bb5]">
+              Ctrl K
+            </kbd>
+          </button>
           {projects.length > 0 && (
             <div className="flex items-center gap-1.5">
               <select
@@ -260,11 +367,12 @@ export function App() {
             <span className="max-sm:hidden">{autoRefresh ? 'Live' : 'Paused'}</span>
           </button>
           <button
-            className="btn btn-sm"
-            onClick={() => void loadStats(true)}
-            title={lastUpdated ? `Last updated ${lastUpdated}` : 'Refresh now'}
+            className={`btn btn-sm ${page === 'profile' ? 'border-[#38bdf8] text-[#38bdf8]' : ''}`}
+            onClick={() => navigate('profile')}
+            title={adminEmail ? `Profile (${adminEmail})` : 'My Profile'}
+            aria-label="Open profile"
           >
-            <RefreshCw size={13} />
+            <User size={13} />
           </button>
         </div>
       </header>
@@ -281,23 +389,29 @@ export function App() {
             mobileNavOpen ? 'max-[860px]:translate-x-0' : 'max-[860px]:-translate-x-full'
           }`}
         >
-          <div className="px-3 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-widest text-[#8a9bb5]">
-            Engine
-          </div>
-          <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
-            {NAV.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] transition ${
-                  page === id
-                    ? 'border-[#38bdf8]/35 bg-[#38bdf8]/15 font-semibold text-sky-200'
-                    : 'border-transparent bg-transparent text-[#8a9bb5] hover:bg-[#111927] hover:text-[#e6edf7]'
-                }`}
-                onClick={() => navigate(id)}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
+          <div className="flex flex-1 flex-col gap-3 overflow-y-auto">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label}>
+                <div className="px-3 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-widest text-[#8a9bb5]">
+                  {group.label}
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {group.items.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] transition ${
+                        page === id
+                          ? 'border-[#38bdf8]/35 bg-[#38bdf8]/15 font-semibold text-sky-200'
+                          : 'border-transparent bg-transparent text-[#8a9bb5] hover:bg-[#111927] hover:text-[#e6edf7]'
+                      }`}
+                      onClick={() => navigate(id)}
+                    >
+                      <Icon size={16} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
 
@@ -347,11 +461,45 @@ export function App() {
             />
           )}
 
-          {stats && page !== 'settings' && (
+          {page === 'profile' && (
+            <Profile
+              token={token}
+              onError={setError}
+              onToast={showToast}
+              onLogout={async (allDevices) => {
+                await fetch(allDevices ? '/logout?all=1' : '/logout', {
+                  method: 'POST',
+                  credentials: 'include',
+                }).catch(() => {});
+                setStoredToken('');
+                setToken('');
+                setAuthenticated(false);
+                setStats(null);
+                setError('');
+              }}
+            />
+          )}
+
+          {stats && page !== 'settings' && page !== 'profile' && (
             <>
-              {page === 'overview' && <Overview stats={stats} token={token} />}
+              {page === 'overview' && (
+                <Overview
+                  stats={stats}
+                  token={token}
+                  onToast={showToast}
+                  onOpenTable={(tbl) => {
+                    setSelectedTable(tbl);
+                    navigate('data');
+                  }}
+                />
+              )}
               {page === 'data' && (
-                <DataBrowser stats={stats} token={token} onError={setError} />
+                <DataBrowser
+                  stats={stats}
+                  token={token}
+                  onError={setError}
+                  initialTable={selectedTable}
+                />
               )}
               {page === 'lenses' && <Lenses stats={stats} token={token} />}
               {page === 'commands' && <Commands stats={stats} token={token} />}
@@ -385,6 +533,12 @@ export function App() {
           )}
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={paletteItems}
+      />
 
       {toast && (
         <div

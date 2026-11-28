@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Play, KeyRound, Terminal } from 'lucide-react';
+import { Copy, Play, KeyRound, Terminal } from 'lucide-react';
 import { apiFetch, type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
 
@@ -36,6 +36,12 @@ export function Commands({
     }
   };
 
+  const copyCurl = () => {
+    if (!cmd) return;
+    const curl = `curl -X POST "${window.location.origin}/cmd/${cmd}" -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json"${idemKey.trim() ? ` -H "Idempotency-Key: ${idemKey.trim()}"` : ''} -d '${JSON.stringify({ args: JSON.parse(argsText || '{}') })}'`;
+    void navigator.clipboard?.writeText(curl);
+  };
+
   return (
     <PageCard
       title="Domain Command Runner"
@@ -65,13 +71,16 @@ export function Commands({
             placeholder="Idempotency-Key (optional)"
           />
           <button
-            className="btn"
+            className="btn btn-sm"
             onClick={() => setIdemKey(crypto.randomUUID())}
             title="Generate UUID"
           >
             <KeyRound size={14} /> Gen Key
           </button>
-          <button className="btn btn-primary" onClick={run}>
+          <button className="btn btn-sm" onClick={copyCurl} disabled={!cmd}>
+            <Copy size={14} /> cURL
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={run}>
             <Play size={14} /> Run Command
           </button>
         </>

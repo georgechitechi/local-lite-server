@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
 import { DataTable } from '../components/DataTable';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageCard } from '../components/PageCard';
 
 interface BackupRecord {
@@ -30,6 +31,7 @@ export function Backups({
   onToast?: (msg: string) => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const [confirmFile, setConfirmFile] = useState<string | null>(null);
 
   const [{ backups }, load] = useDashboardData<{ backups: BackupRecord[] }>(
     '/api/backups',
@@ -158,7 +160,7 @@ export function Backups({
                 </button>
                 <button
                   className="btn btn-danger btn-sm"
-                  onClick={() => void deleteBackup(b.fileName)}
+                  onClick={() => setConfirmFile(b.fileName)}
                 >
                   <Trash2 size={12} /> Delete
                 </button>
@@ -166,6 +168,19 @@ export function Backups({
             ),
           },
         ]}
+      />
+
+      <ConfirmDialog
+        open={confirmFile !== null}
+        title="Delete Backup"
+        description={`Permanently delete backup "${confirmFile}" from disk and database?`}
+        onCancel={() => setConfirmFile(null)}
+        onConfirm={async () => {
+          if (confirmFile) {
+            await deleteBackup(confirmFile);
+            setConfirmFile(null);
+          }
+        }}
       />
     </PageCard>
   );
