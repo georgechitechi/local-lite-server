@@ -34,6 +34,9 @@ export function createAuthContext(deps: {
     }
     const keyAuth = await apiKeys.verifyKey(token);
     if (keyAuth) {
+      if (keyAuth.projectId && keyAuth.projectId !== settings.appName) {
+        return null;
+      }
       return { isAdmin: keyAuth.isAdmin, userId: keyAuth.userId };
     }
     const user = await auth.verifyUser(token);

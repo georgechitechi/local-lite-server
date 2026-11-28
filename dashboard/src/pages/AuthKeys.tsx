@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
+import { Ban, Check, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users, X } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -26,13 +26,14 @@ export function AuthKeys({
     label: string;
   } | null>(null);
 
-  const [{ keys, accounts }, load] = useDashboardData<{
+  const [{ keys, accounts, keyRequests }, load] = useDashboardData<{
     keys: Array<Record<string, any>>;
     accounts: Array<Record<string, any>>;
+    keyRequests: Array<Record<string, any>>;
   }>(
     `/api/auth?q=${encodeURIComponent(search)}`,
     token,
-    { keys: [], accounts: [] },
+    { keys: [], accounts: [], keyRequests: [] },
     'Failed to load auth data',
     onError,
   );
@@ -67,6 +68,14 @@ export function AuthKeys({
     await apiFetch('/api/auth/users', token, {
       method: 'POST',
       body: JSON.stringify({ id, action }),
+    });
+    await load();
+  };
+
+  const reviewRequest = async (id: string, decision: 'approve' | 'reject') => {
+    await apiFetch(`/api/key-requests/${id}/${decision}`, token, {
+      method: 'POST',
+      body: JSON.stringify(decision === 'approve' ? { expiresInDays: 30 } : {}),
     });
     await load();
   };
@@ -171,6 +180,82 @@ export function AuthKeys({
                   ]}
                 />
               ),
+            },
+          ]}
+        />
+      </PageCard>
+
+      <PageCard
+        title={`Key Requests (${keyRequests.filter((r) => r.status === 'pending').length} pending)`}
+        icon={<KeyRound size={16} />}
+      >
+        <DataTable
+          rows={keyRequests}
+          rowKey={(r) => String(r.id)}
+          defaultPageSize={10}
+          emptyTitle="No key requests"
+          emptyDescription="Registered users can request project-scoped API keys via POST /auth/api-keys/request."
+          columns={[
+            {
+              key: 'user',
+              header: 'User',
+              render: (r) => <span className="font-mono text-xs">{r.userEmail}</span>,
+            },
+            {
+              key: 'name',
+              header: 'Key Name',
+              render: (r) => (
+                <div>
+                  <div className="font-medium">{r.name}</div>
+                  {r.note && <div className="text-xs text-[#8a9bb5]">{r.note}</div>}
+                </div>
+              ),
+            },
+            {
+              key: 'project',
+              header: 'Project',
+              render: (r) => <span className="font-mono text-xs text-[#8a9bb5]">{r.projectId || 'default'}</span>,
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) => {
+                const cls =
+                  r.status === 'approved'
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : r.status === 'rejected'
+                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                      : 'border-amber-500/35 bg-amber-500/10 text-amber-300';
+                return (
+                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+                    {r.status}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'actions',
+              header: '',
+              align: 'right',
+              render: (r) =>
+                r.status === 'pending' ? (
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => reviewRequest(String(r.id), 'approve')}
+                    >
+                      <Check size={13} /> Approve
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => reviewRequest(String(r.id), 'reject')}
+                    >
+                      <X size={13} /> Reject
+                    </button>
+                  </div>
+                ) : (
+                  <span className="font-mono text-xs text-[#64748b]">{r.keyPrefix || '—'}</span>
+                ),
             },
           ]}
         />

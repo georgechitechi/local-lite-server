@@ -109,6 +109,24 @@ const CORE_TABLES: Record<string, TableDef> = {
     `,
     indexes: { idx_api_keys_project: 'project_id' },
   },
+  _lls_api_key_requests: {
+    columns: `
+      id VARCHAR(64) NOT NULL PRIMARY KEY,
+      project_id VARCHAR(64) NULL,
+      user_id VARCHAR(64) NOT NULL,
+      user_email VARCHAR(255) NOT NULL,
+      name VARCHAR(128) NOT NULL,
+      note {LONGTEXT} NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'pending',
+      key_id VARCHAR(64) NULL,
+      key_prefix VARCHAR(24) NULL,
+      issued_key {LONGTEXT} NULL,
+      reviewed_by VARCHAR(64) NULL,
+      reviewed_at BIGINT NULL,
+      created_at BIGINT NOT NULL
+    `,
+    indexes: { idx_key_req_user: 'user_id, status' },
+  },
   _lls_crons: {
     columns: `
       name VARCHAR(128) NOT NULL PRIMARY KEY,
@@ -212,6 +230,7 @@ export const MIGRATIONS = [
   { id: '20261128000000_crons_and_columns' },
   { id: '20261128120000_outbox_and_console' },
   { id: '20261128140000_admin_tables' },
+  { id: '20261129000000_api_key_requests' },
 ];
 
 const PROJECT_SCOPED_TABLES = [
@@ -219,6 +238,7 @@ const PROJECT_SCOPED_TABLES = [
   '_local_auth_accounts',
   '_local_auth_reset_otps',
   '_lls_api_keys',
+  '_lls_api_key_requests',
 ];
 
 async function withMigrationLock<T>(
@@ -278,6 +298,13 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       }
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[3].id, Date.now()]);
       applied.push(MIGRATIONS[3].id);
+    }
+    if (!done.has(MIGRATIONS[4].id)) {
+      for (const stmt of buildTableStatements('_lls_api_key_requests', CORE_TABLES._lls_api_key_requests, spec)) {
+        await db.execute(stmt);
+      }
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[4].id, Date.now()]);
+      applied.push(MIGRATIONS[4].id);
     }
     return { applied };
   });
