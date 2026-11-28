@@ -58,8 +58,7 @@ export function createAdminSession(
   >();
 
   async function authenticate(req: Request): Promise<AdminSession | null> {
-    const bearer =
-      extractAuthToken(req) ?? new URL(req.url).searchParams.get('token') ?? '';
+    const bearer = extractAuthToken(req, true);
     if (bearer) {
       if (safeEqual(bearer, settings.apiKey)) {
         return { consoleRole: 'super_admin', isAdmin: true };

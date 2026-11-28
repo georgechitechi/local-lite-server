@@ -9,7 +9,6 @@ export interface DialectSpec {
   boolFalse: string;
   timestampCol: string;
   inlineIndexes: boolean;
-  ifNotExistsIndex: boolean;
   tableOpts: string;
   insertClockSql: string;
   migrationLock?: { acquire: string; release: string };
@@ -23,7 +22,6 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     boolFalse: 'TINYINT(1) NOT NULL DEFAULT 0',
     timestampCol: '`timestamp`',
     inlineIndexes: true,
-    ifNotExistsIndex: false,
     tableOpts: ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci',
     insertClockSql: 'INSERT IGNORE INTO _server_sync_clock (id, checkpoint) VALUES (1, 0)',
     migrationLock: {
@@ -38,7 +36,6 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     boolFalse: 'BOOLEAN NOT NULL DEFAULT FALSE',
     timestampCol: '"timestamp"',
     inlineIndexes: false,
-    ifNotExistsIndex: true,
     tableOpts: '',
     insertClockSql: 'INSERT INTO _server_sync_clock (id, checkpoint) VALUES (1, 0) ON CONFLICT (id) DO NOTHING',
     migrationLock: {
@@ -53,7 +50,6 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     boolFalse: 'INTEGER NOT NULL DEFAULT 0',
     timestampCol: '"timestamp"',
     inlineIndexes: false,
-    ifNotExistsIndex: true,
     tableOpts: '',
     insertClockSql: 'INSERT INTO _server_sync_clock (id, checkpoint) VALUES (1, 0) ON CONFLICT (id) DO NOTHING',
   },

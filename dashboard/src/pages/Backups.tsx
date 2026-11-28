@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
-import { apiFetch, useDashboardData } from '../api';
+import { apiFetch, downloadWithAuth, formatBytes, useDashboardData } from '../api';
 import { ActionMenu } from '../components/ActionMenu';
 import { DataTable } from '../components/DataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -14,12 +14,6 @@ interface BackupRecord {
   sizeBytes: number;
   recordCount: number;
   createdAt: number;
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function Backups({
@@ -57,20 +51,7 @@ export function Backups({
 
   const downloadBackup = async (fileName: string) => {
     try {
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`/api/backups?file=${encodeURIComponent(fileName)}`, {
-        credentials: 'include',
-        headers,
-      });
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadWithAuth(`/api/backups?file=${encodeURIComponent(fileName)}`, token, fileName);
     } catch (e: any) {
       onError(e?.message || 'Download failed');
     }

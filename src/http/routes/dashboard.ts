@@ -106,24 +106,31 @@ export function dashboardRoutes(deps: {
   const spaHtml = ({ request }: { request: Request }) =>
     serveDashboardAsset('index.html', request);
 
+  const resolveSafePath = (root: string, rel: string): string | null => {
+    const absRoot = path.resolve(root);
+    const target = path.resolve(absRoot, rel);
+    return target.startsWith(absRoot + path.sep) ? target : null;
+  };
+
+  const downloadResponse = (buf: Buffer, filename: string, contentType: string) =>
+    new Response(new Uint8Array(buf), {
+      headers: {
+        'content-type': contentType,
+        'content-disposition': `attachment; filename="${path.basename(filename)}"`,
+      },
+    });
+
+  const SPA_PATHS = [
+    '/', '/data', '/lenses', '/commands', '/outbox', '/crons',
+    '/changelog', '/keys', '/storage', '/backups', '/env', '/profile', '/settings',
+  ];
+
   return {
-    '/': { GET: spaHtml },
+    ...Object.fromEntries(SPA_PATHS.map((p) => [p, { GET: spaHtml }])),
     '/favicon.svg': {
       GET: ({ request }: { request: Request }) =>
         serveDashboardAsset('favicon.svg', request),
     },
-    '/data': { GET: spaHtml },
-    '/lenses': { GET: spaHtml },
-    '/commands': { GET: spaHtml },
-    '/outbox': { GET: spaHtml },
-    '/crons': { GET: spaHtml },
-    '/changelog': { GET: spaHtml },
-    '/keys': { GET: spaHtml },
-    '/storage': { GET: spaHtml },
-    '/backups': { GET: spaHtml },
-    '/env': { GET: spaHtml },
-    '/profile': { GET: spaHtml },
-    '/settings': { GET: spaHtml },
     '/login': {
       GET: ({ request }: { request: Request }) => {
         const url = new URL(request.url);
@@ -642,20 +649,15 @@ export function dashboardRoutes(deps: {
             })),
           });
         }
-        const target = path.resolve(dir, path.basename(file));
-        if (!target.startsWith(dir)) {
+        const target = resolveSafePath(dir, path.basename(file));
+        if (!target) {
           return Response.json({ error: 'Backup not found.' }, { status: 404 });
         }
         const raw = await fsp.readFile(target).catch(() => null);
         if (!raw) {
           return Response.json({ error: 'Backup not found.' }, { status: 404 });
         }
-        return new Response(new Uint8Array(raw), {
-          headers: {
-            'content-type': 'application/json; charset=utf-8',
-            'content-disposition': `attachment; filename="${path.basename(target)}"`,
-          },
-        });
+        return downloadResponse(raw, target, 'application/json; charset=utf-8');
       },
       POST: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
@@ -721,9 +723,8 @@ export function dashboardRoutes(deps: {
         if (gate.error) return gate.error;
         const file = path.basename(new URL(request.url).searchParams.get('file') || '');
         if (!file) return Response.json({ error: 'file required.' }, { status: 400 });
-        const dir = path.resolve(settings.backupDir);
-        const target = path.resolve(dir, file);
-        if (target.startsWith(dir)) await fsp.unlink(target).catch(() => {});
+        const target = resolveSafePath(settings.backupDir, file);
+        if (target) await fsp.unlink(target).catch(() => {});
         await db.execute(
           'DELETE FROM _lls_backups WHERE file_name = ? AND project_id IS NULL',
           [file],
@@ -868,11 +869,8 @@ export function dashboardRoutes(deps: {
           return Response.json({ success: true });
         }
         if (key) {
-          const uploadRoot = path.resolve(settings.uploadDir);
-          const target = path.resolve(uploadRoot, key);
-          if (target.startsWith(uploadRoot)) {
-            await fsp.unlink(target).catch(() => {});
-          }
+          const target = resolveSafePath(settings.uploadDir, key);
+          if (target) await fsp.unlink(target).catch(() => {});
           await db.execute(
             'DELETE FROM _lls_storage_files WHERE storage_key = ? AND project_id IS NULL',
             [key],
@@ -897,11 +895,10 @@ export function dashboardRoutes(deps: {
         if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(bucket)) {
           return Response.json({ error: 'Invalid bucket name.' }, { status: 400 });
         }
-        const uploadRoot = path.resolve(settings.uploadDir);
         const safeName = path.basename(file.name || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
         const storageKey = `${bucket}/${crypto.randomUUID()}-${safeName}`;
-        const target = path.resolve(uploadRoot, storageKey);
-        if (!target.startsWith(uploadRoot)) {
+        const target = resolveSafePath(settings.uploadDir, storageKey);
+        if (!target) {
           return Response.json({ error: 'Invalid path.' }, { status: 400 });
         }
         await fsp.mkdir(path.dirname(target), { recursive: true });
@@ -936,21 +933,15 @@ export function dashboardRoutes(deps: {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
         const key = new URL(request.url).searchParams.get('key') || '';
-        const uploadRoot = path.resolve(settings.uploadDir);
-        const target = path.resolve(uploadRoot, key);
-        if (!key || !target.startsWith(uploadRoot)) {
+        const target = key ? resolveSafePath(settings.uploadDir, key) : null;
+        if (!target) {
           return Response.json({ error: 'File not found.' }, { status: 404 });
         }
         const raw = await fsp.readFile(target).catch(() => null);
         if (!raw) {
           return Response.json({ error: 'File not found.' }, { status: 404 });
         }
-        return new Response(new Uint8Array(raw), {
-          headers: {
-            'content-type': 'application/octet-stream',
-            'content-disposition': `attachment; filename="${path.basename(target)}"`,
-          },
-        });
+        return downloadResponse(raw, target, 'application/octet-stream');
       },
     },
     '/api/profile': {

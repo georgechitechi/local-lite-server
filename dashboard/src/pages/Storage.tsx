@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, FolderArchive, FolderPlus, HardDrive, Trash2, Upload } from 'lucide-react';
-import { apiFetch, useDashboardData } from '../api';
+import { apiFetch, downloadWithAuth, formatBytes, useDashboardData } from '../api';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
@@ -21,12 +21,6 @@ interface FileRecord {
   mime_type: string;
   size_bytes: number;
   created_at: number;
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function Storage({
@@ -143,20 +137,7 @@ export function Storage({
 
   const downloadFile = async (key: string, name: string) => {
     try {
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`/api/storage/file?key=${encodeURIComponent(key)}`, {
-        credentials: 'include',
-        headers,
-      });
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadWithAuth(`/api/storage/file?key=${encodeURIComponent(key)}`, token, name);
     } catch (e: any) {
       onError(e?.message || 'Download failed');
     }

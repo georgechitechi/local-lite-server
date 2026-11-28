@@ -7,8 +7,8 @@ Local-first sync & command backend powered by `local-lite-server`.
 - `src/schema.ts` — SQL table definitions (auto-migrated on boot)
 - `src/rules.ts` — Declarative row-level security rules
 - `src/commands/` — Transactional domain commands (`defineCommand`)
-- `src/types.ts` — Shared TypeScript interfaces
-- `src/lib/` — Reusable validators and helpers
+- `src/lenses.ts` — Scoped read-only sync views
+- `src/routes.ts` — Custom HTTP endpoints
 - `tests/` — Unit tests (`node --test`)
 - `.env` — Database, auth, and server configuration (ignored by git)
 

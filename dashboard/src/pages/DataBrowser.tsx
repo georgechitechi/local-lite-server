@@ -484,44 +484,17 @@ export function DataBrowser({
       />
 
       <SlideOver
-        open={showInsert}
-        title={`Insert Row into ${table}`}
-        subtitle="Fill in typed fields or edit raw JSON"
-        onClose={() => setShowInsert(false)}
+        open={showInsert || editingId !== null}
+        title={showInsert ? `Insert Row into ${table}` : `Edit Row in ${table}`}
+        subtitle={showInsert ? 'Fill in typed fields or edit raw JSON' : (editingId ?? undefined)}
+        onClose={() => (showInsert ? setShowInsert(false) : setEditingId(null))}
         footer={
           <>
-            <button className="btn" onClick={() => setShowInsert(false)}>
+            <button className="btn" onClick={() => (showInsert ? setShowInsert(false) : setEditingId(null))}>
               Cancel
             </button>
-            <button className="btn btn-primary" onClick={insertRow}>
-              Save Row
-            </button>
-          </>
-        }
-      >
-        <RowEditor
-          fields={tableFields}
-          mode={editorMode}
-          setMode={setEditorMode}
-          formData={formData}
-          setFormData={setFormData}
-          jsonText={jsonText}
-          setJsonText={setJsonText}
-        />
-      </SlideOver>
-
-      <SlideOver
-        open={editingId !== null}
-        title={`Edit Row in ${table}`}
-        subtitle={editingId ?? undefined}
-        onClose={() => setEditingId(null)}
-        footer={
-          <>
-            <button className="btn" onClick={() => setEditingId(null)}>
-              Cancel
-            </button>
-            <button className="btn btn-primary" onClick={saveEdit}>
-              Save Changes
+            <button className="btn btn-primary" onClick={showInsert ? insertRow : saveEdit}>
+              {showInsert ? 'Save Row' : 'Save Changes'}
             </button>
           </>
         }
