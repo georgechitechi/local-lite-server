@@ -309,7 +309,7 @@ export function LoginGate({ externalError, onAuthenticated }: LoginGateProps) {
               marginBottom: 6,
             }}
           >
-            local-lite-server
+            Local Lite Server
           </div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
             {heading}

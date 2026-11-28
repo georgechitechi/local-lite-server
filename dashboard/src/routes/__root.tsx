@@ -289,7 +289,7 @@ function RootLayout() {
               <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#0284c7] to-[#38bdf8] text-[#061320]">
                 <Zap size={16} />
               </div>
-              <span className="truncate font-bold tracking-tight">local-lite-server</span>
+              <span className="truncate font-bold tracking-tight">Local Lite Server</span>
             </Link>
           </div>
 

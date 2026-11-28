@@ -99,7 +99,7 @@ describe('Full v2 Dashboard & APIs', () => {
     // HTML route at /
     const rootHtml = await app.fetch(new Request('http://localhost/'));
     expect(rootHtml.status).toBe(200);
-    expect(await rootHtml.text()).toContain('local-lite-server — Dashboard');
+    expect(await rootHtml.text()).toContain('Local Lite Server — Dashboard');
 
     // Unauthorized guard
     expect((await app.fetch(new Request('http://localhost/stats.json'))).status).toBe(401);
