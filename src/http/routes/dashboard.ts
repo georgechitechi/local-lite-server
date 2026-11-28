@@ -108,6 +108,10 @@ export function dashboardRoutes(deps: {
 
   return {
     '/': { GET: spaHtml },
+    '/favicon.svg': {
+      GET: ({ request }: { request: Request }) =>
+        serveDashboardAsset('favicon.svg', request),
+    },
     '/data': { GET: spaHtml },
     '/lenses': { GET: spaHtml },
     '/commands': { GET: spaHtml },
