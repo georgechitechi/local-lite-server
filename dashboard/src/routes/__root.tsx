@@ -37,6 +37,7 @@ import {
   type StatsPayload,
 } from '../api';
 import { CommandPalette, type PaletteItem } from '../components/CommandPalette';
+import { ErrorPage, NotFoundPage } from '../components/ErrorPage';
 import { SlideOver } from '../components/SlideOver';
 import { DashboardContext } from '../context/DashboardContext';
 import { LoginGate } from '../pages/LoginGate';
@@ -72,6 +73,8 @@ const NAV_GROUPS = [
 
 export const Route = createRootRoute({
   component: RootLayout,
+  errorComponent: ({ error, reset }) => <ErrorPage error={error} onReset={reset} />,
+  notFoundComponent: NotFoundPage,
 });
 
 function RootLayout() {

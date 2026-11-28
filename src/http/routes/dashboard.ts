@@ -147,6 +147,26 @@ export function dashboardRoutes(deps: {
         return Response.json({ projects: [], multiProject: false });
       },
     },
+    '/api/settings': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        return Response.json({
+          appName: settings.appName,
+          dialect: settings.dialect,
+          multiInstance: settings.multiInstance,
+          autoMigrate: settings.autoMigrate,
+          dashboardEnabled: settings.dashboard,
+          allowConsoleSignup: settings.allowConsoleSignup,
+          authEnabled: Boolean(settings.appSecret),
+          smtpConfigured: Boolean(settings.smtp),
+          smtpFrom: settings.smtp?.from ?? null,
+          corsOrigins: settings.corsOrigins,
+          backupDir: settings.backupDir,
+          uploadDir: settings.uploadDir,
+        });
+      },
+    },
     '/api/endpoints': {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
