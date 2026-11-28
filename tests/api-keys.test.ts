@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApiKeyService } from '../src/auth/apiKeys.js';
 import { loadSettings } from '../src/config.js';
-import { createDatabase } from '../src/db/client.js';
 import { normalizeSchema } from '../src/db/schema.js';
 import { createApp } from '../src/server.js';
-import { migrate } from '../src/start.js';
 
 const base = {
   DB_DIALECT: 'mysql',
@@ -144,120 +142,6 @@ describe('apiKeys', () => {
       expect(await svc.verifyKey(expiredKey.key)).toBeNull();
     } finally {
       spy.mockRestore();
-    }
-  });
-
-  it('lets a registered user request a project-scoped key, admin approve it, user claim once, and access data', async () => {
-    const settings = loadSettings({
-      DB_DIALECT: 'sqlite',
-      DB_PATH: ':memory:',
-      SERVER_API_KEY: 'master-secret',
-      APP_SECRET: 'test-app-secret',
-      APP_NAME: 'proj-alpha',
-    });
-    const db = await createDatabase(settings);
-    await migrate(settings, db, schema);
-    const app = createApp(settings, db.executor, schema);
-
-    try {
-      // 1. User registers and logs in (no dashboard access)
-      const regRes = await app.fetch(
-        new Request('http://localhost/auth/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'signup',
-            email: 'alice@example.com',
-            password: 'Password123!',
-          }),
-        }),
-      );
-      expect(regRes.ok).toBe(true);
-      const { token: userToken } = (await regRes.json()) as { token: string };
-
-      // 2. User requests a key for proj-alpha
-      const reqRes = await app.fetch(
-        new Request('http://localhost/auth/api-keys/request', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${userToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ name: 'Alice Mobile', note: 'Sync app' }),
-        }),
-      );
-      expect(reqRes.status).toBe(201);
-      const { request: keyReq } = (await reqRes.json()) as { request: { id: string } };
-
-      // 3. Admin sees it and approves it
-      const listRes = await app.fetch(
-        new Request('http://localhost/api/auth', {
-          headers: { Authorization: 'Bearer master-secret' },
-        }),
-      );
-      const listBody = (await listRes.json()) as { keyRequests: Array<{ id: string; status: string }> };
-      expect(listBody.keyRequests.some((r) => r.id === keyReq.id && r.status === 'pending')).toBe(true);
-
-      const approveRes = await app.fetch(
-        new Request(`http://localhost/api/key-requests/${keyReq.id}/approve`, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer master-secret', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expiresInDays: 30 }),
-        }),
-      );
-      expect(approveRes.status).toBe(200);
-
-      // 4. User claims the issued key once
-      const claimRes = await app.fetch(
-        new Request(`http://localhost/auth/api-keys/${keyReq.id}/claim`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${userToken}` },
-        }),
-      );
-      expect(claimRes.status).toBe(200);
-      const { key: issuedKey } = (await claimRes.json()) as { key: string };
-      expect(issuedKey.startsWith('lls_')).toBe(true);
-
-      // Second claim returns 404
-      const claimAgain = await app.fetch(
-        new Request(`http://localhost/auth/api-keys/${keyReq.id}/claim`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${userToken}` },
-        }),
-      );
-      expect(claimAgain.status).toBe(404);
-
-      // 5. Issued key can access app sync data, but cannot access admin dashboard
-      const pullRes = await app.fetch(
-        new Request('http://localhost/sync?since=0', {
-          headers: { Authorization: `Bearer ${issuedKey}` },
-        }),
-      );
-      expect(pullRes.status).toBe(200);
-
-      const adminRes = await app.fetch(
-        new Request('http://localhost/api/auth', {
-          headers: { Authorization: `Bearer ${issuedKey}` },
-        }),
-      );
-      expect(adminRes.status).toBe(403);
-
-      // 6. Key scoped to another project is rejected
-      const svc = createApiKeyService(db.executor);
-      const otherProjKey = await svc.createKey({
-        name: 'Other Project',
-        role: 'user',
-        userId: 'u_other',
-        projectId: 'proj-beta',
-      });
-      const wrongProjRes = await app.fetch(
-        new Request('http://localhost/sync?since=0', {
-          headers: { Authorization: `Bearer ${otherProjKey.key}` },
-        }),
-      );
-      expect(wrongProjRes.status).toBe(401);
-    } finally {
-      await db.close();
     }
   });
 });

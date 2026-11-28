@@ -204,57 +204,6 @@ export function createApp(
           (await authCtx.rateLimited(request)) ??
           handleOAuthTokenExchange(request),
       },
-      '/auth/api-keys': {
-        GET: async ({ request }) => {
-          const userAuth = await authCtx.resolveAuth(request);
-          if (!userAuth?.userId) return authCtx.unauthorized();
-          const requests = await apiKeys.listRequests({ userId: userAuth.userId });
-          return Response.json({ requests });
-        },
-      },
-      '/auth/api-keys/request': {
-        POST: async ({ request }) => {
-          const limited = await authCtx.rateLimited(request);
-          if (limited) return limited;
-          const userAuth = await authCtx.resolveAuth(request);
-          if (!userAuth?.userId) return authCtx.unauthorized();
-          const body = (await request.json().catch(() => ({}))) as {
-            name?: string;
-            note?: string;
-            projectId?: string;
-          };
-          const [acct] = await executor.query<{ email: string }>(
-            'SELECT email FROM _local_auth_accounts WHERE id = ? LIMIT 1',
-            [userAuth.userId],
-          );
-          try {
-            const reqRecord = await apiKeys.requestKey({
-              userId: userAuth.userId,
-              userEmail: acct?.email ?? userAuth.userId,
-              name: String(body.name ?? ''),
-              note: body.note ?? null,
-              projectId: body.projectId ?? settings.appName,
-            });
-            return Response.json({ success: true, request: reqRecord }, { status: 201 });
-          } catch (err: any) {
-            return Response.json({ error: err?.message || 'Invalid request.' }, { status: 400 });
-          }
-        },
-      },
-      '/auth/api-keys/:id/claim': {
-        POST: async ({ request, params }) => {
-          const userAuth = await authCtx.resolveAuth(request);
-          if (!userAuth?.userId) return authCtx.unauthorized();
-          const key = await apiKeys.claimIssuedKey(params.id, userAuth.userId);
-          if (!key) {
-            return Response.json(
-              { error: 'No unclaimed key found for this request.' },
-              { status: 404 },
-            );
-          }
-          return Response.json({ success: true, key });
-        },
-      },
       '/auth/*': {
         POST: async ({ request }) =>
           (await authCtx.rateLimited(request)) ?? auth.handler(request),

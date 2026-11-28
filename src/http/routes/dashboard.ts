@@ -462,7 +462,6 @@ export function dashboardRoutes(deps: {
         if (gate.error) return gate.error;
         const qStr = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
         const keys = await apiKeys.listKeys();
-        const keyRequests = await apiKeys.listRequests().catch(() => []);
         let accounts: Array<Record<string, any>> = [];
         try {
           const sql = qStr
@@ -475,34 +474,7 @@ export function dashboardRoutes(deps: {
         } catch {
           accounts = [];
         }
-        return Response.json({ keys, accounts, keyRequests });
-      },
-    },
-    '/api/key-requests/:id/approve': {
-      POST: async ({ request, params }: { request: Request; params: Record<string, string> }) => {
-        const gate = await requireAdmin(request);
-        if (gate.error) return gate.error;
-        const body = (await request.json().catch(() => ({}))) as { expiresInDays?: number | null };
-        const days = Number(body.expiresInDays);
-        const expiresAt =
-          Number.isFinite(days) && days > 0 ? Date.now() + days * 86_400_000 : null;
-        const reviewedBy = 'userId' in gate.auth ? (gate.auth.userId ?? null) : null;
-        try {
-          const created = await apiKeys.approveRequest(params.id, { reviewedBy, expiresAt });
-          return Response.json({ success: true, record: created.record });
-        } catch (err: any) {
-          return Response.json({ error: err?.message || 'Cannot approve request.' }, { status: 400 });
-        }
-      },
-    },
-    '/api/key-requests/:id/reject': {
-      POST: async ({ request, params }: { request: Request; params: Record<string, string> }) => {
-        const gate = await requireAdmin(request);
-        if (gate.error) return gate.error;
-        const reviewedBy = 'userId' in gate.auth ? (gate.auth.userId ?? null) : null;
-        const ok = await apiKeys.rejectRequest(params.id, reviewedBy);
-        if (!ok) return Response.json({ error: 'Pending request not found.' }, { status: 404 });
-        return Response.json({ success: true });
+        return Response.json({ keys, accounts });
       },
     },
     '/api/auth/users': {
