@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Lock, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
 interface EnvVarRecord {
@@ -78,16 +79,15 @@ export function EnvVars({
   };
 
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
-        <div className="card-title" style={{ margin: 0 }}>
-          Environment Variables ({vars.length})
-        </div>
+    <PageCard
+      title={`Environment Variables (${vars.length})`}
+      icon={<Sliders size={16} />}
+      actions={
         <button className="btn btn-primary btn-sm" onClick={openCreate}>
           <Plus size={14} /> Add Variable
         </button>
-      </div>
-
+      }
+    >
       <table className="table">
         <thead>
           <tr>
@@ -190,6 +190,6 @@ export function EnvVars({
           Mask value as secret
         </label>
       </SlideOver>
-    </div>
+    </PageCard>
   );
 }

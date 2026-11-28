@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Minimize2 } from 'lucide-react';
+import { History, Minimize2 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { PageCard } from '../components/PageCard';
 
 export function ChangeLog({
   stats,
@@ -43,23 +44,25 @@ export function ChangeLog({
   };
 
   return (
-    <div className="card">
-      <div className="row">
-        <span className="kpi-sub" style={{ margin: 0 }}>
-          Checkpoint: <strong>{stats.sync.checkpoint}</strong> · Compacted
-          floor: <strong>{stats.sync.compactedFloor}</strong>
-        </span>
-        <input
-          className="input"
-          type="number"
-          style={{ width: 90 }}
-          value={days}
-          onChange={(e) => setDays(e.target.value)}
-        />
-        <button className="btn btn-primary" onClick={compact}>
-          <Minimize2 size={14} /> Compact Older Than Days
-        </button>
-      </div>
+    <PageCard
+      title="Change Log"
+      subtitle={`Checkpoint: ${stats.sync.checkpoint} · Compacted floor: ${stats.sync.compactedFloor}`}
+      icon={<History size={16} />}
+      actions={
+        <>
+          <input
+            className="input"
+            type="number"
+            style={{ width: 90 }}
+            value={days}
+            onChange={(e) => setDays(e.target.value)}
+          />
+          <button className="btn btn-primary" onClick={compact}>
+            <Minimize2 size={14} /> Compact Older Than Days
+          </button>
+        </>
+      }
+    >
       {msg && (
         <div className="pill ok" style={{ marginBottom: 10 }}>
           {msg}
@@ -95,6 +98,6 @@ export function ChangeLog({
           )}
         </tbody>
       </table>
-    </div>
+    </PageCard>
   );
 }

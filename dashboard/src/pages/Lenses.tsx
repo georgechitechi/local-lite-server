@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Radio, RefreshCw, Camera } from 'lucide-react';
+import { Layers, Radio, RefreshCw, Camera } from 'lucide-react';
 import { apiFetch, getActiveProject, type StatsPayload } from '../api';
+import { PageCard } from '../components/PageCard';
 
 export function Lenses({
   stats,
@@ -122,73 +123,74 @@ export function Lenses({
   };
 
   return (
-    <div className="card">
-      <div className="card-title">Sync Lens Explorer &amp; WebSocket Stream</div>
-      <div className="row">
-        <select
-          className="select"
-          value={lens}
-          onChange={(e) => setLens(e.target.value)}
-        >
-          {stats.lenses.length === 0 ? (
-            <option value="">No lenses registered</option>
-          ) : (
-            stats.lenses.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))
-          )}
-        </select>
-        <input
-          className="input"
-          type="number"
-          style={{ width: 110 }}
-          value={since}
-          onChange={(e) => setSince(e.target.value)}
-          placeholder="since"
-        />
-        <button className="btn btn-primary" onClick={pullDeltas}>
-          <RefreshCw size={14} /> Pull Deltas
-        </button>
-        <button className="btn" onClick={fetchSnapshot}>
-          <Camera size={14} /> Snapshot
-        </button>
-        <button
-          className={`btn ${wsConnected ? 'btn-danger' : ''}`}
-          onClick={toggleWs}
-        >
-          <Radio size={14} /> {wsConnected ? 'Disconnect WS' : 'Stream via /ws'}
-        </button>
-      </div>
-      <textarea
-        className="textarea"
-        rows={3}
-        value={argsText}
-        onChange={(e) => setArgsText(e.target.value)}
-      />
-      <pre className="code">{output}</pre>
-
-      <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>
-            Live Sync Event Inspector (/sync/events SSE)
-          </div>
-          <div className="row" style={{ gap: 10 }}>
-            <span className="kpi-sub">
-              WS Clients: <strong>{stats.ws.connectedClients}</strong> · Rooms:{' '}
-              <strong>{stats.ws.presenceRooms}</strong> ({stats.ws.presenceMembers} members)
-            </span>
-            <button
-              className={`btn btn-sm ${sseActive ? 'btn-danger' : 'btn-primary'}`}
-              onClick={toggleSse}
+    <div style={{ display: 'grid', gap: 16 }}>
+      <PageCard
+        title="Sync Lens Explorer & WebSocket Stream"
+        icon={<Layers size={16} />}
+        actions={
+          <>
+            <select
+              className="select"
+              value={lens}
+              onChange={(e) => setLens(e.target.value)}
             >
-              <Radio size={13} /> {sseActive ? 'Disconnect SSE' : 'Connect /sync/events'}
+              {stats.lenses.length === 0 ? (
+                <option value="">No lenses registered</option>
+              ) : (
+                stats.lenses.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))
+              )}
+            </select>
+            <input
+              className="input"
+              type="number"
+              style={{ width: 90 }}
+              value={since}
+              onChange={(e) => setSince(e.target.value)}
+              placeholder="since"
+            />
+            <button className="btn btn-primary btn-sm" onClick={pullDeltas}>
+              <RefreshCw size={14} /> Pull Deltas
             </button>
-          </div>
-        </div>
+            <button className="btn btn-sm" onClick={fetchSnapshot}>
+              <Camera size={14} /> Snapshot
+            </button>
+            <button
+              className={`btn btn-sm ${wsConnected ? 'btn-danger' : ''}`}
+              onClick={toggleWs}
+            >
+              <Radio size={14} /> {wsConnected ? 'Disconnect WS' : 'Stream via /ws'}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className="textarea"
+          rows={3}
+          value={argsText}
+          onChange={(e) => setArgsText(e.target.value)}
+        />
+        <pre className="code">{output}</pre>
+      </PageCard>
+
+      <PageCard
+        title="Live Sync Event Inspector (/sync/events SSE)"
+        subtitle={`WS Clients: ${stats.ws.connectedClients} · Rooms: ${stats.ws.presenceRooms} (${stats.ws.presenceMembers} members)`}
+        icon={<Radio size={16} />}
+        actions={
+          <button
+            className={`btn btn-sm ${sseActive ? 'btn-danger' : 'btn-primary'}`}
+            onClick={toggleSse}
+          >
+            <Radio size={13} /> {sseActive ? 'Disconnect SSE' : 'Connect /sync/events'}
+          </button>
+        }
+      >
         <pre className="code">{sseLog}</pre>
-      </div>
+      </PageCard>
     </div>
   );
 }

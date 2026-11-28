@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Ban, Copy, Lock, Plus, Search, Trash2, Unlock } from 'lucide-react';
+import { Ban, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
 export function AuthKeys({
@@ -64,11 +65,10 @@ export function AuthKeys({
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>
-            API Keys
-          </div>
+      <PageCard
+        title={`API Keys (${keys.length})`}
+        icon={<KeyRound size={16} />}
+        actions={
           <button
             className="btn btn-primary btn-sm"
             onClick={() => {
@@ -81,7 +81,8 @@ export function AuthKeys({
           >
             <Plus size={14} /> Create API Key
           </button>
-        </div>
+        }
+      >
         <table className="table">
           <thead>
             <tr>
@@ -136,13 +137,12 @@ export function AuthKeys({
             )}
           </tbody>
         </table>
-      </div>
+      </PageCard>
 
-      <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>
-            User Accounts ({accounts.length})
-          </div>
+      <PageCard
+        title={`User Accounts (${accounts.length})`}
+        icon={<Users size={16} />}
+        actions={
           <div className="row" style={{ gap: 6 }}>
             <Search size={14} />
             <input
@@ -153,7 +153,8 @@ export function AuthKeys({
               placeholder="Search email or name..."
             />
           </div>
-        </div>
+        }
+      >
         <table className="table">
           <thead>
             <tr>
@@ -227,7 +228,7 @@ export function AuthKeys({
             )}
           </tbody>
         </table>
-      </div>
+      </PageCard>
 
       <SlideOver
         open={showCreate}

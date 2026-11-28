@@ -102,6 +102,6 @@ export function Crons({
               </tbody>
             </table>
         )}
-    </div>
+    </PageCard>
   );
 }

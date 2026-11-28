@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { FolderPlus, HardDrive, Trash2 } from 'lucide-react';
+import { FolderArchive, FolderPlus, HardDrive, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
 interface BucketRecord {
@@ -115,14 +116,10 @@ export function Storage({
         </div>
       </div>
 
-      <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
-          <div className="row" style={{ gap: 8 }}>
-            <HardDrive size={16} />
-            <div className="card-title" style={{ margin: 0 }}>
-              Storage Buckets
-            </div>
-          </div>
+      <PageCard
+        title={`Storage Buckets (${buckets.length})`}
+        icon={<HardDrive size={16} />}
+        actions={
           <button
             className="btn btn-primary btn-sm"
             onClick={() => {
@@ -133,8 +130,8 @@ export function Storage({
           >
             <FolderPlus size={14} /> Create Bucket
           </button>
-        </div>
-
+        }
+      >
         <table className="table">
           <thead>
             <tr>
@@ -186,12 +183,20 @@ export function Storage({
             )}
           </tbody>
         </table>
-      </div>
+      </PageCard>
 
-      <div className="card">
-        <div className="card-title">
-          Files {selectedBucket ? `(${selectedBucket})` : ''}
-        </div>
+      <PageCard
+        title={`Files (${files.length})`}
+        subtitle={selectedBucket ? `Filtered by bucket: ${selectedBucket}` : 'All buckets'}
+        icon={<FolderArchive size={16} />}
+        actions={
+          selectedBucket ? (
+            <button className="btn btn-sm" onClick={() => setSelectedBucket('')}>
+              Show All Buckets
+            </button>
+          ) : undefined
+        }
+      >
         <table className="table">
           <thead>
             <tr>
@@ -229,7 +234,7 @@ export function Storage({
             )}
           </tbody>
         </table>
-      </div>
+      </PageCard>
 
       <SlideOver
         open={showCreate}

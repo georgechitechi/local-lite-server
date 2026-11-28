@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Check, KeyRound, LogOut, Trash2 } from 'lucide-react';
+import { Check, KeyRound, LogOut, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { setStoredToken, type StatsPayload } from '../api';
+import { PageCard } from '../components/PageCard';
 
 export function Settings({
   token,
@@ -36,38 +37,45 @@ export function Settings({
 
   return (
     <div className="two-col">
-      <div className="card">
-        <div className="card-title">
-          <span>Authentication</span>
-          <KeyRound size={14} />
-        </div>
-        <div className="kpi-sub" style={{ marginBottom: 12 }}>
-          Enter your <code>SERVER_API_KEY</code> (stored in{' '}
-          <code>sessionStorage</code> for this browser tab).
-        </div>
-        <div className="row">
-          <input
-            className="input"
-            type="password"
-            style={{ flex: 1, minWidth: 220 }}
-            placeholder="Paste SERVER_API_KEY..."
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') save();
-            }}
-          />
-          <button className="btn btn-primary" onClick={save}>
-            <Check size={14} /> {saved ? 'Saved' : 'Save Key'}
-          </button>
-          <button className="btn btn-danger" onClick={clear}>
-            <Trash2 size={14} /> Clear
-          </button>
-        </div>
-      </div>
+      <PageCard
+        title="Authentication"
+        subtitle="Optional SERVER_API_KEY override for this browser tab"
+        icon={<KeyRound size={16} />}
+        actions={
+          <>
+            <button className="btn btn-primary btn-sm" onClick={save}>
+              <Check size={14} /> {saved ? 'Saved' : 'Save Key'}
+            </button>
+            <button className="btn btn-danger btn-sm" onClick={clear}>
+              <Trash2 size={14} /> Clear
+            </button>
+          </>
+        }
+      >
+        <input
+          className="input"
+          type="password"
+          style={{ width: '100%' }}
+          placeholder="Paste SERVER_API_KEY..."
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </PageCard>
 
-      <div className="card">
-        <div className="card-title">Dashboard Preferences</div>
+      <PageCard
+        title="Dashboard Preferences"
+        icon={<SettingsIcon size={16} />}
+        actions={
+          onLogout ? (
+            <button className="btn btn-danger btn-sm" onClick={() => void onLogout()}>
+              <LogOut size={14} /> Sign Out
+            </button>
+          ) : undefined
+        }
+      >
         <label
           className="row"
           style={{ cursor: 'pointer', marginBottom: 12, fontSize: 13.5 }}
@@ -80,20 +88,13 @@ export function Settings({
           Auto-refresh metrics every 15 seconds
         </label>
         {stats && (
-          <div className="kpi-sub" style={{ marginBottom: onLogout ? 14 : 0 }}>
+          <div className="kpi-sub">
             Connected to <strong>{stats.server.dialect}</strong> · Node{' '}
             <strong>{stats.server.nodeVersion}</strong> · Multi-instance:{' '}
             <strong>{stats.server.multiInstance ? 'enabled' : 'off'}</strong>
           </div>
         )}
-        {onLogout && (
-          <div style={{ paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-            <button className="btn btn-danger" onClick={() => void onLogout()}>
-              <LogOut size={14} /> Sign Out
-            </button>
-          </div>
-        )}
-      </div>
+      </PageCard>
     </div>
   );
 }

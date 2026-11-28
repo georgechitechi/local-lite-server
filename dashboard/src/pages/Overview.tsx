@@ -1,4 +1,6 @@
+import { Database, Layers } from 'lucide-react';
 import { useDashboardData, type StatsPayload } from '../api';
+import { PageCard } from '../components/PageCard';
 
 function fmtUptime(ms: number) {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
@@ -53,8 +55,7 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
       </div>
 
       <div className="two-col">
-        <div className="card">
-          <div className="card-title">Schema Tables</div>
+        <PageCard title="Schema Tables" icon={<Database size={16} />}>
           <table className="table">
             <thead>
               <tr>
@@ -79,10 +80,9 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
               )}
             </tbody>
           </table>
-        </div>
+        </PageCard>
 
-        <div className="card">
-          <div className="card-title">Registered Engine Surface</div>
+        <PageCard title="Registered Engine Surface" icon={<Layers size={16} />}>
           <div className="kpi-sub" style={{ marginBottom: 6 }}>
             Commands
           </div>
@@ -127,11 +127,10 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
               <span className="kpi-sub">None</span>
             )}
           </div>
-        </div>
+        </PageCard>
       </div>
 
-      <div className="card" style={{ marginTop: 14 }}>
-        <div className="card-title">Active Endpoints ({endpoints.length})</div>
+      <PageCard title={`Active Endpoints (${endpoints.length})`} className="mt-4">
         <table className="table">
           <thead>
             <tr>
@@ -150,7 +149,7 @@ export function Overview({ stats, token }: { stats: StatsPayload; token: string 
             ))}
           </tbody>
         </table>
-      </div>
+      </PageCard>
     </>
   );
 }

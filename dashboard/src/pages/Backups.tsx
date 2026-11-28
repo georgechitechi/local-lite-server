@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 
 interface BackupRecord {
   id: string;
@@ -84,14 +85,10 @@ export function Backups({
   };
 
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <HardDrive size={16} />
-          <div className="card-title" style={{ margin: 0 }}>
-            Database Backups ({backups.length})
-          </div>
-        </div>
+    <PageCard
+      title={`Database Backups (${backups.length})`}
+      icon={<HardDrive size={16} />}
+      actions={
         <button
           className="btn btn-primary btn-sm"
           disabled={creating}
@@ -99,8 +96,8 @@ export function Backups({
         >
           <Plus size={14} /> {creating ? 'Creating...' : 'Create Backup'}
         </button>
-      </div>
-
+      }
+    >
       <table className="table">
         <thead>
           <tr>
@@ -150,6 +147,6 @@ export function Backups({
           )}
         </tbody>
       </table>
-    </div>
+    </PageCard>
   );
 }

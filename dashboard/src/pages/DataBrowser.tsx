@@ -3,12 +3,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns,
+  Database,
   Pencil,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
 const PAGE_SIZE = 25;
@@ -106,71 +108,81 @@ export function DataBrowser({
   };
 
   if (tables.length === 0) {
-    return <div className="card">No schema tables defined.</div>;
+    return (
+      <PageCard title="Data Browser" icon={<Database size={16} />}>
+        <div className="kpi-sub">No schema tables defined.</div>
+      </PageCard>
+    );
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="card">
-      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <select
-          className="select"
-          value={table}
-          onChange={(e) => {
-            setTable(e.target.value);
-            setPage(0);
-            setEditingId(null);
-          }}
-        >
-          {tables.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-        <div className="row" style={{ gap: 6 }}>
-          <Search size={14} />
-          <input
-            className="input"
-            style={{ width: 190 }}
-            value={search}
+    <PageCard
+      title={table ? `Data Browser — ${table}` : 'Data Browser'}
+      subtitle={`${total} row(s)`}
+      icon={<Database size={16} />}
+      actions={
+        <>
+          <select
+            className="select"
+            value={table}
             onChange={(e) => {
-              setSearch(e.target.value);
+              setTable(e.target.value);
               setPage(0);
+              setEditingId(null);
             }}
-            placeholder="Search text or id..."
-          />
-        </div>
-        <label className="kpi-sub" style={{ margin: 0, cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={includeDeleted}
-            onChange={(e) => {
-              setIncludeDeleted(e.target.checked);
-              setPage(0);
+          >
+            {tables.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <div className="row" style={{ gap: 6 }}>
+            <Search size={14} />
+            <input
+              className="input"
+              style={{ width: 170 }}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search text or id..."
+            />
+          </div>
+          <label className="kpi-sub" style={{ margin: 0, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={includeDeleted}
+              onChange={(e) => {
+                setIncludeDeleted(e.target.checked);
+                setPage(0);
+              }}
+            />{' '}
+            Include deleted
+          </label>
+          <button className="btn btn-sm" onClick={() => setShowSchema((v) => !v)}>
+            <Columns size={14} /> Schema ({Object.keys(tableFields).length})
+          </button>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              const template: Record<string, any> = {};
+              for (const [col, t] of Object.entries(tableFields)) {
+                if (col === 'id' || col === 'updated_at' || col === 'deleted') continue;
+                template[col] = t.includes('number') ? 0 : t.includes('boolean') ? false : '';
+              }
+              if (Object.keys(template).length) setDraftJson(JSON.stringify(template, null, 2));
+              setShowInsert((v) => !v);
             }}
-          />{' '}
-          Include deleted
-        </label>
-        <button className="btn" onClick={() => setShowSchema((v) => !v)}>
-          <Columns size={14} /> Schema ({Object.keys(tableFields).length})
-        </button>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            const template: Record<string, any> = {};
-            for (const [col, t] of Object.entries(tableFields)) {
-              if (col === 'id' || col === 'updated_at' || col === 'deleted') continue;
-              template[col] = t.includes('number') ? 0 : t.includes('boolean') ? false : '';
-            }
-            if (Object.keys(template).length) setDraftJson(JSON.stringify(template, null, 2));
-            setShowInsert((v) => !v);
-          }}
-        >
-          <Plus size={14} /> Insert Row
-        </button>
-      </div>
+          >
+            <Plus size={14} /> Insert Row
+          </button>
+        </>
+      }
+    >
 
       {showSchema && (
         <div style={{ margin: '12px 0', padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
@@ -298,6 +310,6 @@ export function DataBrowser({
           style={{ fontFamily: 'monospace', fontSize: 13 }}
         />
       </SlideOver>
-    </div>
+    </PageCard>
   );
 }

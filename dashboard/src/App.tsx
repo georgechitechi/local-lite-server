@@ -171,11 +171,6 @@ export function App() {
     setMobileNavOpen(false);
   };
 
-  const activeTitle =
-    page === 'settings'
-      ? 'Settings'
-      : (NAV.find((n) => n.id === page)?.label ?? 'Dashboard');
-
   if (!authenticated || (!stats && error)) {
     return (
       <LoginGate
@@ -296,7 +291,6 @@ export function App() {
         </aside>
 
         <main className="main">
-          <h1 className="page-heading">{activeTitle}</h1>
           {error && page !== 'settings' && (
             <div className="banner-err row" style={{ justifyContent: 'space-between' }}>
               <span>{error}</span>
