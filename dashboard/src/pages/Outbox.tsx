@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MailCheck, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
@@ -108,13 +109,19 @@ export function Outbox({
           },
           {
             key: 'actions',
-            header: 'Action',
+            header: '',
             align: 'right',
             render: (r) =>
               r.status !== 'delivered' ? (
-                <button className="btn btn-sm" onClick={() => void retry(r.id)}>
-                  <RotateCcw size={12} /> Retry
-                </button>
+                <ActionMenu
+                  items={[
+                    {
+                      label: 'Retry',
+                      icon: <RotateCcw size={13} />,
+                      onClick: () => void retry(r.id),
+                    },
+                  ]}
+                />
               ) : null,
           },
         ]}

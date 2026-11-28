@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
@@ -127,20 +128,20 @@ export function EnvVars({
           },
           {
             key: 'actions',
-            header: 'Actions',
+            header: '',
             align: 'right',
             render: (v) => (
-              <div className="inline-flex items-center gap-1.5">
-                <button className="btn btn-sm" onClick={() => openEdit(v)}>
-                  <Pencil size={12} /> Edit
-                </button>
-                <button
-                  className="btn btn-danger btn-sm"
-                  onClick={() => setConfirmKey(v.key)}
-                >
-                  <Trash2 size={12} /> Delete
-                </button>
-              </div>
+              <ActionMenu
+                items={[
+                  { label: 'Edit', icon: <Pencil size={13} />, onClick: () => openEdit(v) },
+                  {
+                    label: 'Delete',
+                    icon: <Trash2 size={13} />,
+                    danger: true,
+                    onClick: () => setConfirmKey(v.key),
+                  },
+                ]}
+              />
             ),
           },
         ]}

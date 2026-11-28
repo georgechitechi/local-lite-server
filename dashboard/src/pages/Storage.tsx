@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, FolderArchive, FolderPlus, HardDrive, Trash2, Upload } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
@@ -184,8 +185,9 @@ export function Storage({
         </div>
       </div>
 
-      <PageCard
-        title={`Storage Buckets (${buckets.length})`}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <PageCard
+          title={`Storage Buckets (${buckets.length})`}
         icon={<HardDrive size={16} />}
         actions={
           <button
@@ -238,28 +240,28 @@ export function Storage({
             },
             {
               key: 'actions',
-              header: 'Actions',
+              header: '',
               align: 'right',
               render: (b) => (
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setSelectedBucket(selectedBucket === b.name ? '' : b.name);
-                      setPage(0);
-                    }}
-                  >
-                    {selectedBucket === b.name ? 'Show All' : 'Filter Files'}
-                  </button>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() =>
-                      setConfirmDelete({ type: 'bucket', key: b.name, label: b.name })
-                    }
-                  >
-                    <Trash2 size={12} /> Delete
-                  </button>
-                </div>
+                <ActionMenu
+                  items={[
+                    {
+                      label: selectedBucket === b.name ? 'Show All Files' : 'Filter Files',
+                      icon: <FolderArchive size={13} />,
+                      onClick: () => {
+                        setSelectedBucket(selectedBucket === b.name ? '' : b.name);
+                        setPage(0);
+                      },
+                    },
+                    {
+                      label: 'Delete',
+                      icon: <Trash2 size={13} />,
+                      danger: true,
+                      onClick: () =>
+                        setConfirmDelete({ type: 'bucket', key: b.name, label: b.name }),
+                    },
+                  ]}
+                />
               ),
             },
           ]}
@@ -337,34 +339,35 @@ export function Storage({
             },
             {
               key: 'actions',
-              header: 'Actions',
+              header: '',
               align: 'right',
               render: (f) => (
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => void downloadFile(f.storage_key, f.name)}
-                  >
-                    <Download size={12} /> Download
-                  </button>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() =>
-                      setConfirmDelete({
-                        type: 'file',
-                        key: f.storage_key,
-                        label: f.name,
-                      })
-                    }
-                  >
-                    <Trash2 size={12} /> Delete
-                  </button>
-                </div>
+                <ActionMenu
+                  items={[
+                    {
+                      label: 'Download',
+                      icon: <Download size={13} />,
+                      onClick: () => void downloadFile(f.storage_key, f.name),
+                    },
+                    {
+                      label: 'Delete',
+                      icon: <Trash2 size={13} />,
+                      danger: true,
+                      onClick: () =>
+                        setConfirmDelete({
+                          type: 'file',
+                          key: f.storage_key,
+                          label: f.name,
+                        }),
+                    },
+                  ]}
+                />
               ),
             },
           ]}
         />
       </PageCard>
+      </div>
 
       <SlideOver
         open={showCreate}

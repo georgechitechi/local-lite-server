@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { DataTable } from '../components/DataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageCard } from '../components/PageCard';
@@ -148,23 +149,24 @@ export function Backups({
           },
           {
             key: 'actions',
-            header: 'Actions',
+            header: '',
             align: 'right',
             render: (b) => (
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  className="btn btn-sm"
-                  onClick={() => void downloadBackup(b.fileName)}
-                >
-                  <Download size={12} /> Download
-                </button>
-                <button
-                  className="btn btn-danger btn-sm"
-                  onClick={() => setConfirmFile(b.fileName)}
-                >
-                  <Trash2 size={12} /> Delete
-                </button>
-              </div>
+              <ActionMenu
+                items={[
+                  {
+                    label: 'Download',
+                    icon: <Download size={13} />,
+                    onClick: () => void downloadBackup(b.fileName),
+                  },
+                  {
+                    label: 'Delete',
+                    icon: <Trash2 size={13} />,
+                    danger: true,
+                    onClick: () => setConfirmFile(b.fileName),
+                  },
+                ]}
+              />
             ),
           },
         ]}

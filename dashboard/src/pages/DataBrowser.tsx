@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable, type Column } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
@@ -357,20 +358,20 @@ export function DataBrowser({
       },
       {
         key: 'actions',
-        header: 'Actions',
+        header: '',
         align: 'right',
         render: (r) => (
-          <div className="inline-flex items-center gap-1.5">
-            <button className="btn btn-sm" onClick={() => openEdit(r)}>
-              <Pencil size={12} /> Edit
-            </button>
-            <button
-              className="btn btn-danger btn-sm"
-              onClick={() => setConfirmDeleteId(String(r.id))}
-            >
-              <Trash2 size={12} /> Delete
-            </button>
-          </div>
+          <ActionMenu
+            items={[
+              { label: 'Edit', icon: <Pencil size={13} />, onClick: () => openEdit(r) },
+              {
+                label: 'Delete',
+                icon: <Trash2 size={13} />,
+                danger: true,
+                onClick: () => setConfirmDeleteId(String(r.id)),
+              },
+            ]}
+          />
         ),
       },
     ];

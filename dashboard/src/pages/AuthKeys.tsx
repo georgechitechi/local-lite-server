@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Ban, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
@@ -146,24 +147,29 @@ export function AuthKeys({
             },
             {
               key: 'actions',
-              header: 'Actions',
+              header: '',
               align: 'right',
               render: (k) => (
-                <div className="inline-flex items-center gap-1.5">
-                  {!k.revokedAt && (
-                    <button className="btn btn-sm" onClick={() => void revokeKey(k.id)}>
-                      <Ban size={12} /> Revoke
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() =>
-                      setConfirmTarget({ type: 'key', id: String(k.id), label: String(k.name) })
-                    }
-                  >
-                    <Trash2 size={12} /> Delete
-                  </button>
-                </div>
+                <ActionMenu
+                  items={[
+                    ...(!k.revokedAt
+                      ? [
+                          {
+                            label: 'Revoke',
+                            icon: <Ban size={13} />,
+                            onClick: () => void revokeKey(k.id),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: 'Delete',
+                      icon: <Trash2 size={13} />,
+                      danger: true,
+                      onClick: () =>
+                        setConfirmTarget({ type: 'key', id: String(k.id), label: String(k.name) }),
+                    },
+                  ]}
+                />
               ),
             },
           ]}
@@ -255,32 +261,31 @@ export function AuthKeys({
             },
             {
               key: 'actions',
-              header: 'Actions',
+              header: '',
               align: 'right',
               render: (a) => {
                 const locked = Boolean(a.locked_until && Number(a.locked_until) > Date.now());
                 return (
-                  <div className="inline-flex items-center gap-1.5">
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => void manageUser(a.id, locked ? 'unlock' : 'lock')}
-                    >
-                      {locked ? <Unlock size={12} /> : <Lock size={12} />}{' '}
-                      {locked ? 'Unlock' : 'Lock'}
-                    </button>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() =>
-                        setConfirmTarget({
-                          type: 'user',
-                          id: String(a.id),
-                          label: String(a.email),
-                        })
-                      }
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </div>
+                  <ActionMenu
+                    items={[
+                      {
+                        label: locked ? 'Unlock' : 'Lock',
+                        icon: locked ? <Unlock size={13} /> : <Lock size={13} />,
+                        onClick: () => void manageUser(a.id, locked ? 'unlock' : 'lock'),
+                      },
+                      {
+                        label: 'Delete',
+                        icon: <Trash2 size={13} />,
+                        danger: true,
+                        onClick: () =>
+                          setConfirmTarget({
+                            type: 'user',
+                            id: String(a.id),
+                            label: String(a.email),
+                          }),
+                      },
+                    ]}
+                  />
                 );
               },
             },

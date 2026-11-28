@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Clock, Eye, Play } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
@@ -104,17 +105,23 @@ export function Crons({
           },
           {
             key: 'actions',
-            header: 'Actions',
+            header: '',
             align: 'right',
             render: (r) => (
-              <div className="inline-flex items-center gap-1.5">
-                <button className="btn btn-sm" onClick={() => setInspectJob(r)}>
-                  <Eye size={12} /> Details
-                </button>
-                <button className="btn btn-primary btn-sm" onClick={() => void runNow(r.name)}>
-                  <Play size={12} /> Run now
-                </button>
-              </div>
+              <ActionMenu
+                items={[
+                  {
+                    label: 'Details',
+                    icon: <Eye size={13} />,
+                    onClick: () => setInspectJob(r),
+                  },
+                  {
+                    label: 'Run now',
+                    icon: <Play size={13} />,
+                    onClick: () => void runNow(r.name),
+                  },
+                ]}
+              />
             ),
           },
         ]}
