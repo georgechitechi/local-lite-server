@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runUpgrade } from '../src/upgrade.js';
+import { runDoctor, runUpgrade } from '../src/upgrade.js';
 
 describe('runUpgrade', () => {
   it('pulls missing template files, adds missing scripts, and flags broken files', async () => {
@@ -33,6 +33,19 @@ describe('runUpgrade', () => {
       expect(res.issues.some((i) => i.includes('Missing .env'))).toBe(true);
       expect(res.issues.some((i) => i.includes('Missing node_modules/local-lite-server'))).toBe(true);
       expect(res.issues.some((i) => i.includes('Broken schema'))).toBe(true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('runDoctor checks health without writing files', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lls-doctor-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'doc', type: 'module' }));
+      const res = await runDoctor({ cwd: tmp });
+      expect(res.addedFiles).toEqual([]);
+      expect(res.updatedFiles).toEqual([]);
+      expect(fs.existsSync(path.join(tmp, '.env.example'))).toBe(false);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

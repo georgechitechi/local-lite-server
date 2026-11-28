@@ -54,6 +54,7 @@ export async function runUpgrade(opts: {
   cwd?: string;
   version?: string;
   install?: boolean;
+  dryCheck?: boolean;
   pkgRoot?: string;
 } = {}): Promise<UpgradeResult> {
   const cwd = path.resolve(opts.cwd ?? process.cwd());
@@ -77,9 +78,9 @@ export async function runUpgrade(opts: {
   const logIssue = (msg: string) => issues.push(msg);
   const logWarn = (msg: string) => warnings.push(msg);
 
-  // 1. Upgrade npm package if package.json exists
+  // 1. Upgrade npm package if package.json exists (skipped in doctor/dryCheck mode)
   if (fs.existsSync(pkgPath)) {
-    if (opts.install !== false) {
+    if (!opts.dryCheck && opts.install !== false) {
       console.log('Upgrading local-lite-server package...');
       const res =
         process.platform === 'win32'
@@ -111,7 +112,7 @@ export async function runUpgrade(opts: {
           pkgChanged = true;
         }
       }
-      if (pkgChanged) {
+      if (!opts.dryCheck && pkgChanged) {
         fs.writeFileSync(pkgPath, JSON.stringify(userPkg, null, 2) + '\n');
         updatedFiles.push('package.json');
         logUpdate('package.json (added missing scripts)');
@@ -123,40 +124,42 @@ export async function runUpgrade(opts: {
     logIssue(`No package.json found in ${cwd}. Run "npx local-lite-server init" first.`);
   }
 
-  // 2. Pull new infra/config template files without adding demo code into existing projects
-  const INFRA_TEMPLATES = new Set(['.env.example', '.gitignore', 'tsconfig.json']);
-  const vars = buildTemplateVars(cwd, opts.version ?? '0.1.0');
-  for (const rel of collectFiles(tplRoot)) {
-    const outRel = (rel === 'gitignore' ? '.gitignore' : rel).replaceAll('\\', '/');
-    if (!INFRA_TEMPLATES.has(outRel)) continue;
-    const dest = path.join(cwd, outRel);
-    const nextContent = renderTemplate(path.join(tplRoot, rel), vars);
-    if (!fs.existsSync(dest)) {
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, nextContent);
-      addedFiles.push(outRel);
-      logAdd(outRel);
-    } else if (outRel === '.env.example') {
-      const prev = fs.readFileSync(dest, 'utf8');
-      if (prev !== nextContent) {
+  // 2. Pull new infra/config template files (skipped in doctor/dryCheck mode)
+  if (!opts.dryCheck) {
+    const INFRA_TEMPLATES = new Set(['.env.example', '.gitignore', 'tsconfig.json']);
+    const vars = buildTemplateVars(cwd, opts.version ?? '0.1.0');
+    for (const rel of collectFiles(tplRoot)) {
+      const outRel = (rel === 'gitignore' ? '.gitignore' : rel).replaceAll('\\', '/');
+      if (!INFRA_TEMPLATES.has(outRel)) continue;
+      const dest = path.join(cwd, outRel);
+      const nextContent = renderTemplate(path.join(tplRoot, rel), vars);
+      if (!fs.existsSync(dest)) {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, nextContent);
-        updatedFiles.push(outRel);
-        logUpdate(outRel);
+        addedFiles.push(outRel);
+        logAdd(outRel);
+      } else if (outRel === '.env.example') {
+        const prev = fs.readFileSync(dest, 'utf8');
+        if (prev !== nextContent) {
+          fs.writeFileSync(dest, nextContent);
+          updatedFiles.push(outRel);
+          logUpdate(outRel);
+        }
       }
     }
-  }
 
-  // Refresh .agents/skills if already installed
-  const skillsDir = path.join(cwd, '.agents', 'skills');
-  const srcSkills = path.join(pkgRoot, 'skills');
-  if (fs.existsSync(skillsDir) && fs.existsSync(srcSkills)) {
-    for (const rel of collectFiles(srcSkills)) {
-      const dest = path.join(skillsDir, rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(path.join(srcSkills, rel), dest);
+    // Refresh .agents/skills if already installed
+    const skillsDir = path.join(cwd, '.agents', 'skills');
+    const srcSkills = path.join(pkgRoot, 'skills');
+    if (fs.existsSync(skillsDir) && fs.existsSync(srcSkills)) {
+      for (const rel of collectFiles(srcSkills)) {
+        const dest = path.join(skillsDir, rel);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(path.join(srcSkills, rel), dest);
+      }
+      updatedFiles.push('.agents/skills');
+      logUpdate('.agents/skills');
     }
-    updatedFiles.push('.agents/skills');
-    logUpdate('.agents/skills');
   }
 
   // 3. Check .env against .env.example
@@ -256,8 +259,13 @@ export async function runUpgrade(opts: {
 
   const warnText = warnings.length ? c('33', `${warnings.length} warning(s)`) : `${warnings.length} warning(s)`;
   const issueText = issues.length ? c('31', `${issues.length} issue(s)`) : c('32', '0 issue(s)');
+  const label = opts.dryCheck ? 'Doctor summary:' : 'Upgrade summary:';
+  const filePart = opts.dryCheck ? '' : ` ${addedFiles.length} added, ${updatedFiles.length} updated,`;
   console.log(
-    `\n${c('1', 'Upgrade summary:')} ${addedFiles.length} added, ${updatedFiles.length} updated, ${warnText}, ${issueText}.`,
+    `\n${c('1', label)}${filePart} ${warnText}, ${issueText}.`,
   );
   return { issues, warnings, addedFiles, updatedFiles };
 }
+
+export const runDoctor = (opts: { cwd?: string; pkgRoot?: string } = {}) =>
+  runUpgrade({ ...opts, install: false, dryCheck: true });

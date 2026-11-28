@@ -17,8 +17,10 @@ import {
   buildTemplateVars,
   collectFiles,
   renderTemplate,
+  runDoctor,
   runUpgrade,
 } from './upgrade.js';
+import { runAdminCli, runBackupCli, runKeysCli } from './cliAdmin.js';
 
 if (fs.existsSync('.env')) {
   (process as { loadEnvFile?: (p?: string) => void }).loadEnvFile?.('.env');
@@ -95,7 +97,11 @@ const ACTIONS: CliAction[] = [
   { cmd: 'migrate', label: 'migrate', desc: 'Apply pending database migrations' },
   { cmd: 'migrate', sub: 'status', label: 'migrate status', desc: 'Check core & schema migration status' },
   { cmd: 'codegen', label: 'codegen', desc: 'Generate typed client SDK' },
-  { cmd: 'upgrade', label: 'upgrade', desc: 'Upgrade package, pull new templates & check health' },
+  { cmd: 'upgrade', label: 'upgrade', desc: 'Upgrade package, pull infra updates & check health' },
+  { cmd: 'doctor', label: 'doctor', desc: 'Run read-only project & database health checks' },
+  { cmd: 'backup', sub: 'create', label: 'backup', desc: 'Create a JSON backup of all schema tables' },
+  { cmd: 'keys', sub: 'list', label: 'keys list', desc: 'List issued API keys' },
+  { cmd: 'admin:reset', label: 'admin:reset', desc: 'Create or reset a super_admin account' },
   { cmd: 'install-skills', label: 'install-skills', desc: 'Install agent skills into .agents/skills' },
   { cmd: 'build:cpanel', label: 'build:cpanel', desc: 'Build standalone cPanel bundle' },
 ];
@@ -272,6 +278,21 @@ async function dispatch(cmd: string, sub?: string, interactive = false) {
       install: !process.argv.includes('--no-install'),
     });
     if (result.issues.length > 0) process.exit(1);
+  } else if (cmd === 'doctor') {
+    const result = await runDoctor();
+    if (result.issues.length > 0) process.exit(1);
+  } else if (cmd === 'backup') {
+    await runBackupCli(sub, process.argv[4]);
+  } else if (cmd === 'admin:reset' || cmd === 'admin:create') {
+    let email = process.argv[3];
+    let password = process.argv[4];
+    if (interactive && !email) email = await promptLine('Admin email: ');
+    if (interactive && !password) password = await promptLine('New password (min 8 chars): ');
+    await runAdminCli(email, password);
+  } else if (cmd === 'keys') {
+    const roleIdx = process.argv.indexOf('--role');
+    const role = roleIdx !== -1 && process.argv[roleIdx + 1] === 'user' ? 'user' : 'admin';
+    await runKeysCli(sub, process.argv[4], role);
   } else if (cmd === '-v' || cmd === '--version') {
     console.log(readPackageVersion());
   } else {
@@ -287,17 +308,21 @@ async function dispatch(cmd: string, sub?: string, interactive = false) {
         '  (Run with no arguments for interactive menu)',
         '',
         `${bold('Commands:')}`,
-        `  ${cyan('init [dir] [--force]'.padEnd(36))} Scaffold a new project`,
-        `  ${cyan('start'.padEnd(36))} Start the server & dashboard`,
-        `  ${cyan('upgrade [--no-install]'.padEnd(36))} Upgrade package, pull infra updates & check health`,
-        `  ${cyan('migrate [status|diff]'.padEnd(36))} Apply or inspect database migrations`,
-        `  ${cyan('codegen [--out file]'.padEnd(36))} Generate typed client SDK`,
-        `  ${cyan('install-skills [--dir p] [--global]'.padEnd(36))} Install agent skills`,
-        `  ${cyan('build:cpanel [outDir]'.padEnd(36))} Build standalone cPanel bundle`,
+        `  ${cyan('init [dir] [--force]'.padEnd(38))} Scaffold a new project`,
+        `  ${cyan('start'.padEnd(38))} Start the server & dashboard`,
+        `  ${cyan('upgrade [--no-install]'.padEnd(38))} Upgrade package, pull infra updates & check health`,
+        `  ${cyan('doctor'.padEnd(38))} Run read-only project & database health checks`,
+        `  ${cyan('migrate [status|diff]'.padEnd(38))} Apply or inspect database migrations`,
+        `  ${cyan('backup [create|list|restore <file>]'.padEnd(38))} Create, list, or restore JSON backups`,
+        `  ${cyan('keys [list|create <name>|revoke <id>]'.padEnd(38))} Manage API keys from the terminal`,
+        `  ${cyan('admin:reset <email> <password>'.padEnd(38))} Create or reset a super_admin account`,
+        `  ${cyan('codegen [--out file]'.padEnd(38))} Generate typed client SDK`,
+        `  ${cyan('install-skills [--dir p] [--global]'.padEnd(38))} Install agent skills`,
+        `  ${cyan('build:cpanel [outDir]'.padEnd(38))} Build standalone cPanel bundle`,
         '',
         `${bold('Options:')}`,
-        `  ${cyan('-v, --version'.padEnd(36))} Print version`,
-        `  ${cyan('-h, --help'.padEnd(36))} Show this help message`,
+        `  ${cyan('-v, --version'.padEnd(38))} Print version`,
+        `  ${cyan('-h, --help'.padEnd(38))} Show this help message`,
       ].join('\n'),
     );
     process.exit(isHelp ? 0 : 1);

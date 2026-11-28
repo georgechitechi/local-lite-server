@@ -12,6 +12,8 @@
     "migrate:diff": "npx local-lite-server migrate diff",
     "codegen": "npx local-lite-server codegen",
     "upgrade": "npx local-lite-server upgrade",
+    "doctor": "npx local-lite-server doctor",
+    "backup": "npx local-lite-server backup",
     "test": "node --test tests/*.test.ts"
   }
 }
