@@ -40,22 +40,20 @@ export function Crons({
   };
 
   return (
-    <div className="stack">
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div
-          className="row"
-          style={{ padding: '14px 18px', justifyContent: 'space-between' }}
-        >
-          <span className="card-title" style={{ margin: 0 }}>
-            Scheduled Jobs ({rows.length})
-          </span>
-          <span className="kpi-sub">Define jobs in src/crons.ts</span>
-        </div>
-        {rows.length === 0 ? (
-          <div className="empty">No scheduled jobs registered</div>
-        ) : (
-          <div className="table-wrap">
-            <table>
+    <div className="card">
+      <div
+        className="row"
+        style={{ justifyContent: 'space-between', marginBottom: 12 }}
+      >
+        <span className="card-title" style={{ margin: 0 }}>
+          Scheduled Jobs ({rows.length})
+        </span>
+        <span className="kpi-sub">Define jobs in src/crons.ts</span>
+      </div>
+      {rows.length === 0 ? (
+        <div className="kpi-sub">No scheduled jobs registered.</div>
+      ) : (
+        <table className="table">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -107,9 +105,7 @@ export function Crons({
                 ))}
               </tbody>
             </table>
-          </div>
         )}
-      </div>
     </div>
   );
 }
