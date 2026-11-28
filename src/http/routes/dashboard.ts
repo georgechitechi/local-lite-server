@@ -488,11 +488,32 @@ export function dashboardRoutes(deps: {
         };
         const id = String(body.id ?? '').trim();
         if (!id) return Response.json({ error: 'id required.' }, { status: 400 });
+        const [target] = await db.query<{ id: string; console_role: string | null }>(
+          'SELECT id, console_role FROM _local_auth_accounts WHERE id = ? LIMIT 1',
+          [id],
+        );
+        if (!target) {
+          return Response.json({ error: 'Account not found.' }, { status: 404 });
+        }
+        const isSuperAdmin =
+          'consoleRole' in gate.auth && gate.auth.consoleRole === 'super_admin';
         if (body.action === 'setRole') {
+          if (!isSuperAdmin) {
+            return Response.json(
+              { error: 'Only super_admin can change roles.' },
+              { status: 403 },
+            );
+          }
           const nextRole =
             body.consoleRole === 'super_admin' || body.consoleRole === 'admin'
               ? body.consoleRole
               : null;
+          if (target.console_role === 'super_admin' && nextRole !== 'super_admin') {
+            return Response.json(
+              { error: 'Cannot downgrade a super_admin account.' },
+              { status: 403 },
+            );
+          }
           const activeVal =
             db.dialect === 'postgres' ? Boolean(nextRole) : nextRole ? 1 : 0;
           await db.execute(
@@ -500,6 +521,16 @@ export function dashboardRoutes(deps: {
             [nextRole, activeVal, Date.now(), id],
           );
           return Response.json({ success: true });
+        }
+        if (
+          (body.action === 'lock' || body.action === 'delete') &&
+          target.console_role === 'super_admin' &&
+          !isSuperAdmin
+        ) {
+          return Response.json(
+            { error: 'Only super_admin can lock or delete a super_admin account.' },
+            { status: 403 },
+          );
         }
         if (body.action === 'lock') {
           await db.execute(

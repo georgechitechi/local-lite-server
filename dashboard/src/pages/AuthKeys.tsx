@@ -212,25 +212,20 @@ export function AuthKeys({
             {
               key: 'consoleRole',
               header: 'Console Role',
-              render: (a) => (
-                <select
-                  className="select"
-                  style={{ padding: '4px 8px', fontSize: 12 }}
-                  value={a.console_role || ''}
-                  onChange={async (e) => {
-                    const consoleRole = e.target.value || null;
-                    await apiFetch('/api/auth/users', token, {
-                      method: 'POST',
-                      body: JSON.stringify({ id: a.id, action: 'setRole', consoleRole }),
-                    });
-                    await load();
-                  }}
-                >
-                  <option value="">user</option>
-                  <option value="admin">admin</option>
-                  <option value="super_admin">super_admin</option>
-                </select>
-              ),
+              render: (a) => {
+                const role = a.console_role || 'user';
+                const cls =
+                  role === 'super_admin'
+                    ? 'border-indigo-500/35 bg-indigo-500/10 text-indigo-300'
+                    : role === 'admin'
+                      ? 'border-sky-500/35 bg-sky-500/10 text-sky-300'
+                      : 'border-[#2b3b55] bg-[#162033] text-[#8a9bb5]';
+                return (
+                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${cls}`}>
+                    {role}
+                  </span>
+                );
+              },
             },
             {
               key: 'status',
