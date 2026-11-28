@@ -95,6 +95,63 @@ export function dashboardRoutes(deps: {
 
   return {
     '/': { GET: () => serveDashboardAsset('index.html') },
+    '/admin': { GET: () => serveDashboardAsset('index.html') },
+    '/admin/*': { GET: () => serveDashboardAsset('index.html') },
+    '/admin/login': {
+      GET: () => serveDashboardAsset('index.html'),
+      POST: async ({ request }: { request: Request }) => {
+        const body = (await request.json().catch(() => ({}))) as {
+          apiKey?: string;
+          password?: string;
+          token?: string;
+        };
+        const candidate = String(
+          body.apiKey ?? body.password ?? body.token ?? extractAuthToken(request),
+        ).trim();
+        if (!candidate) {
+          return Response.json({ error: 'API key is required.' }, { status: 400 });
+        }
+        if (safeEqual(candidate, settings.apiKey)) {
+          return Response.json({ ok: true, token: candidate, role: 'admin' });
+        }
+        const keyAuth = await apiKeys.verifyKey(candidate);
+        if (keyAuth?.isAdmin) {
+          return Response.json({ ok: true, token: candidate, role: 'admin' });
+        }
+        return Response.json({ error: 'Invalid admin API key.' }, { status: 401 });
+      },
+    },
+    '/api/endpoints': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const endpoints = [
+          { method: 'GET', path: '/health', group: 'core' },
+          { method: 'GET', path: '/sync', group: 'sync' },
+          { method: 'POST', path: '/sync', group: 'sync' },
+          { method: 'GET', path: '/sync/events', group: 'realtime' },
+          { method: 'WS', path: '/ws', group: 'realtime' },
+          { method: 'POST', path: '/auth/*', group: 'auth' },
+          { method: 'POST', path: '/email', group: 'email' },
+          ...[...lenses.keys()].map((name) => ({
+            method: 'GET',
+            path: `/sync/lens/${name}`,
+            group: 'lenses',
+          })),
+          ...[...lenses.keys()].map((name) => ({
+            method: 'GET',
+            path: `/sync/snapshot/${name}`,
+            group: 'lenses',
+          })),
+          ...cmdRuntime.list().map((c) => ({
+            method: 'POST',
+            path: `/cmd/${c.name}`,
+            group: 'commands',
+          })),
+        ];
+        return Response.json({ endpoints });
+      },
+    },
     '/assets/*': {
       GET: ({ request }: { request: Request }) => {
         const pathname = new URL(request.url).pathname;

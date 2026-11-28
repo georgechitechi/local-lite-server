@@ -6,6 +6,7 @@ import {
   History,
   KeyRound,
   Layers,
+  LogOut,
   MailCheck,
   Menu,
   Pause,
@@ -22,6 +23,7 @@ import {
   getActiveProject,
   getStoredToken,
   setActiveProject,
+  setStoredToken,
   type StatsPayload,
 } from './api';
 import { AuthKeys } from './pages/AuthKeys';
@@ -72,6 +74,8 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
   const [project, setProject] = useState<string>(getActiveProject);
+  const [loginKey, setLoginKey] = useState<string>('');
+  const [loginErr, setLoginErr] = useState<string>('');
 
   const loadProjects = useCallback(async () => {
     try {
@@ -149,6 +153,56 @@ export function App() {
     page === 'settings'
       ? 'Settings'
       : (NAV.find((n) => n.id === page)?.label ?? 'Dashboard');
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginErr('');
+    try {
+      const res = await apiFetch<{ ok: boolean; token: string }>('/admin/login', '', {
+        method: 'POST',
+        body: JSON.stringify({ apiKey: loginKey.trim() }),
+      });
+      setStoredToken(res.token);
+      setToken(res.token);
+      setLoginKey('');
+    } catch (err: any) {
+      setLoginErr(err?.message || 'Invalid admin API key.');
+    }
+  };
+
+  if (!token || (!stats && error)) {
+    return (
+      <div className="app-shell" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', padding: 20 }}>
+        <form className="card" style={{ width: '100%', maxWidth: 420 }} onSubmit={handleLogin}>
+          <div className="row" style={{ marginBottom: 14 }}>
+            <div className="brand-mark"><Zap size={16} /></div>
+            <div>
+              <div className="brand-name">local-lite-server</div>
+              <div className="kpi-sub">Admin Console Sign In</div>
+            </div>
+          </div>
+          {(loginErr || error) && (
+            <div className="banner-err" style={{ marginBottom: 12 }}>
+              {loginErr || error}
+            </div>
+          )}
+          <div style={{ display: 'grid', gap: 10 }}>
+            <input
+              className="input"
+              type="password"
+              autoFocus
+              value={loginKey}
+              onChange={(e) => setLoginKey(e.target.value)}
+              placeholder="Enter SERVER_API_KEY or admin key..."
+            />
+            <button className="btn btn-primary" type="submit">
+              <KeyRound size={14} /> Sign In to Console
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -230,6 +284,18 @@ export function App() {
           >
             <RefreshCw size={13} />
           </button>
+          <button
+            className="btn btn-sm"
+            title="Sign out"
+            onClick={() => {
+              setStoredToken('');
+              setToken('');
+              setStats(null);
+              setError('');
+            }}
+          >
+            <LogOut size={13} />
+          </button>
         </div>
       </header>
 
@@ -292,7 +358,7 @@ export function App() {
 
           {stats && page !== 'settings' && (
             <>
-              {page === 'overview' && <Overview stats={stats} />}
+              {page === 'overview' && <Overview stats={stats} token={token} />}
               {page === 'data' && (
                 <DataBrowser stats={stats} token={token} onError={setError} />
               )}

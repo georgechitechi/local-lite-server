@@ -1,4 +1,4 @@
-import type { StatsPayload } from '../api';
+import { useDashboardData, type StatsPayload } from '../api';
 
 function fmtUptime(ms: number) {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
@@ -6,7 +6,11 @@ function fmtUptime(ms: number) {
   return `${(ms / 3_600_000).toFixed(1)}h`;
 }
 
-export function Overview({ stats }: { stats: StatsPayload }) {
+export function Overview({ stats, token }: { stats: StatsPayload; token: string }) {
+  const [{ endpoints }] = useDashboardData<{
+    endpoints: Array<{ method: string; path: string; group: string }>;
+  }>('/api/endpoints', token, { endpoints: [] }, 'Failed to load endpoints', () => {});
+
   return (
     <>
       <div className="kpi-grid">
@@ -124,6 +128,28 @@ export function Overview({ stats }: { stats: StatsPayload }) {
             )}
           </div>
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="card-title">Active Endpoints ({endpoints.length})</div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Path</th>
+              <th>Group</th>
+            </tr>
+          </thead>
+          <tbody>
+            {endpoints.map((ep) => (
+              <tr key={`${ep.method}:${ep.path}`}>
+                <td><span className="pill ok">{ep.method}</span></td>
+                <td className="mono">{ep.path}</td>
+                <td><span className="pill pill-muted">{ep.group}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </>
   );
