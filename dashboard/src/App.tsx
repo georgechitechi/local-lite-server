@@ -187,29 +187,41 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="header-left">
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 flex h-[58px] items-center justify-between gap-3.5 border-b border-[#1f2b40] bg-[#0a0f19]/85 px-5 backdrop-blur-md max-sm:px-3">
+        <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
           <button
-            className="btn btn-sm mobile-menu-btn"
+            className="btn btn-sm hidden max-[860px]:inline-flex"
             onClick={() => setMobileNavOpen((v) => !v)}
             aria-label="Toggle navigation"
           >
             {mobileNavOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
-          <div className="brand-mark">
+          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#0284c7] to-[#38bdf8] text-[#061320]">
             <Zap size={16} />
           </div>
-          <span className="brand-name">local-lite-server</span>
-          <span className={`header-badge ${stats ? 'ok' : 'err'}`}>
-            <span className={`status-dot ${stats ? '' : 'err'}`} />
+          <span className="truncate font-bold tracking-tight">local-lite-server</span>
+          <span
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-[#111927] px-2.5 py-0.5 text-[11.5px] max-sm:px-2 max-sm:text-[11px] ${
+              stats
+                ? 'border-emerald-400/35 text-emerald-200'
+                : 'border-rose-400/40 text-rose-200'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                stats
+                  ? 'bg-[#34d399] shadow-[0_0_10px_#34d399]'
+                  : 'bg-[#f87171] shadow-[0_0_10px_#f87171]'
+              }`}
+            />
             {stats ? stats.server.dialect : 'Disconnected'}
           </span>
         </div>
 
-        <div className="header-right">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           {projects.length > 0 && (
-            <div className="row" style={{ gap: 6 }}>
+            <div className="flex items-center gap-1.5">
               <select
                 className="select"
                 style={{ padding: '4px 8px', fontSize: 12 }}
@@ -245,7 +257,7 @@ export function App() {
             title="Toggle 15s auto-refresh"
           >
             {autoRefresh ? <Pause size={13} /> : <Play size={13} />}
-            <span className="hide-xs">{autoRefresh ? 'Live' : 'Paused'}</span>
+            <span className="max-sm:hidden">{autoRefresh ? 'Live' : 'Paused'}</span>
           </button>
           <button
             className="btn btn-sm"
@@ -257,20 +269,30 @@ export function App() {
         </div>
       </header>
 
-      <div className="layout">
+      <div className="flex min-h-0 flex-1">
         {mobileNavOpen && (
           <div
-            className="sidebar-backdrop"
+            className="hidden max-[860px]:fixed max-[860px]:inset-0 max-[860px]:top-[58px] max-[860px]:z-30 max-[860px]:block max-[860px]:bg-[#03060c]/65 max-[860px]:backdrop-blur-[2px]"
             onClick={() => setMobileNavOpen(false)}
           />
         )}
-        <aside className={`sidebar ${mobileNavOpen ? 'open' : ''}`}>
-          <div className="sidebar-label">Engine</div>
-          <div className="sidebar-nav">
+        <aside
+          className={`sticky top-[58px] flex h-[calc(100vh-58px)] w-[236px] shrink-0 flex-col gap-1 border-r border-[#1f2b40] bg-[#0c121e] px-3 pt-4 pb-3 max-[860px]:fixed max-[860px]:inset-y-0 max-[860px]:top-[58px] max-[860px]:left-0 max-[860px]:z-40 max-[860px]:w-64 max-[860px]:shadow-2xl max-[860px]:transition-transform ${
+            mobileNavOpen ? 'max-[860px]:translate-x-0' : 'max-[860px]:-translate-x-full'
+          }`}
+        >
+          <div className="px-3 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-widest text-[#8a9bb5]">
+            Engine
+          </div>
+          <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
             {NAV.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
-                className={`nav-item ${page === id ? 'active' : ''}`}
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] transition ${
+                  page === id
+                    ? 'border-[#38bdf8]/35 bg-[#38bdf8]/15 font-semibold text-sky-200'
+                    : 'border-transparent bg-transparent text-[#8a9bb5] hover:bg-[#111927] hover:text-[#e6edf7]'
+                }`}
                 onClick={() => navigate(id)}
               >
                 <Icon size={16} />
@@ -279,9 +301,13 @@ export function App() {
             ))}
           </div>
 
-          <div className="sidebar-footer">
+          <div className="sticky bottom-0 mt-2 border-t border-[#1f2b40] bg-[#0c121e] pt-2.5">
             <button
-              className={`nav-item ${page === 'settings' ? 'active' : ''}`}
+              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] transition ${
+                page === 'settings'
+                  ? 'border-[#38bdf8]/35 bg-[#38bdf8]/15 font-semibold text-sky-200'
+                  : 'border-transparent bg-transparent text-[#8a9bb5] hover:bg-[#111927] hover:text-[#e6edf7]'
+              }`}
               onClick={() => navigate('settings')}
             >
               <SettingsIcon size={16} />
@@ -290,9 +316,9 @@ export function App() {
           </div>
         </aside>
 
-        <main className="main">
+        <main className="max-w-[1340px] flex-1 overflow-y-auto px-7 py-6 max-[860px]:w-full max-[860px]:p-4">
           {error && page !== 'settings' && (
-            <div className="banner-err row" style={{ justifyContent: 'space-between' }}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-400/45 bg-red-900/25 px-3.5 py-2.5 text-[13px] text-rose-200">
               <span>{error}</span>
               <button
                 className="btn btn-sm"

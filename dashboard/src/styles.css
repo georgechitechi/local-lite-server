@@ -10,7 +10,6 @@
   --text: #e6edf7;
   --muted: #8a9bb5;
   --accent: #38bdf8;
-  --accent-dim: rgba(56, 189, 248, 0.14);
   --ok: #34d399;
   --warn: #fbbf24;
   --bad: #f87171;
@@ -22,45 +21,13 @@ body {
   background: radial-gradient(circle at top right, #0f1b2e 0%, var(--bg) 52%);
 }
 
-.app-shell { @apply flex min-h-screen flex-col; }
-.app-header { @apply sticky top-0 z-20 flex h-[58px] items-center justify-between gap-3.5 border-b border-[#1f2b40] bg-[#0a0f19]/85 px-5 backdrop-blur-md max-sm:px-3; }
-.header-left { @apply flex min-w-0 items-center gap-2.5 overflow-hidden; }
-.header-right { @apply flex shrink-0 items-center gap-2 whitespace-nowrap; }
-.brand-name { @apply truncate font-bold tracking-tight; }
-.brand-mark { @apply grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#0284c7] to-[#38bdf8] text-[#061320]; }
-.header-badge { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#1f2b40] bg-[#111927] px-2.5 py-0.5 text-[11.5px] text-[#8a9bb5] max-sm:px-2 max-sm:text-[11px]; }
-.header-badge.ok { @apply border-emerald-400/35 text-emerald-200; }
-.header-badge.err { @apply border-rose-400/40 text-rose-200; }
-.status-dot { @apply h-2.5 w-2.5 rounded-full bg-[#34d399] shadow-[0_0_10px_#34d399]; }
-.status-dot.err { @apply bg-[#f87171] shadow-[0_0_10px_#f87171]; }
-
-.layout { @apply flex min-h-0 flex-1; }
-.sidebar { @apply sticky top-[58px] flex h-[calc(100vh-58px)] w-[236px] shrink-0 flex-col gap-1 border-r border-[#1f2b40] bg-[#0c121e] px-3 pt-4 pb-3 max-[860px]:fixed max-[860px]:inset-y-0 max-[860px]:top-[58px] max-[860px]:left-0 max-[860px]:z-40 max-[860px]:w-64 max-[860px]:-translate-x-full max-[860px]:shadow-2xl max-[860px]:transition-transform; }
-.sidebar.open { @apply max-[860px]:translate-x-0; }
-.sidebar-nav { @apply flex flex-1 flex-col gap-1 overflow-y-auto; }
-.sidebar-footer { @apply sticky bottom-0 mt-2 border-t border-[#1f2b40] bg-[#0c121e] pt-2.5; }
-.sidebar-label { @apply px-3 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-widest text-[#8a9bb5]; }
-.sidebar-backdrop { @apply hidden max-[860px]:fixed max-[860px]:inset-0 max-[860px]:top-[58px] max-[860px]:z-30 max-[860px]:block max-[860px]:bg-[#03060c]/65 max-[860px]:backdrop-blur-[2px]; }
-.mobile-menu-btn { @apply hidden max-[860px]:inline-flex; }
-.hide-xs { @apply max-sm:hidden; }
-
-.nav-item { @apply flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-transparent bg-transparent px-3 py-2 text-left text-[13.5px] text-[#8a9bb5] transition hover:bg-[#111927] hover:text-[#e6edf7]; }
-.nav-item.active { @apply border-[#38bdf8]/35 bg-[#38bdf8]/15 font-semibold text-sky-200; }
-
-.main { @apply max-w-[1340px] flex-1 overflow-y-auto px-7 py-6 max-[860px]:w-full max-[860px]:p-4; }
-
 .input, .select, .textarea { @apply rounded-lg border border-[#1f2b40] bg-[#111927] px-3 py-2 text-[13px] text-[#e6edf7] outline-none focus:border-[#38bdf8]; }
 .textarea { @apply w-full font-mono text-[12.5px] leading-relaxed; }
-
 .btn { @apply inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2b40] bg-[#111927] px-3.5 py-2 text-[13px] font-medium text-[#e6edf7] transition hover:border-[#38bdf8] hover:bg-[#162033] disabled:cursor-not-allowed disabled:opacity-45; }
 .btn-sm { @apply px-2.5 py-1.5 text-[12.5px]; }
 .btn-active { @apply border-emerald-400/45 text-[#34d399]; }
 .btn-primary { @apply border-sky-500 bg-[#0369a1] hover:bg-[#0284c7]; }
 .btn-danger { @apply border-rose-400/45 bg-red-900/35 text-rose-200 hover:border-[#f87171] hover:bg-red-900/55; }
-
-.slideover-footer { @apply flex flex-row flex-nowrap items-center justify-between gap-2.5 border-t border-[#1f2b40] bg-[#111927] px-5 py-3.5; }
-.two-col { @apply grid grid-cols-1 gap-4 lg:grid-cols-2; }
 .row { @apply mb-3 flex flex-wrap items-center gap-2.5; }
 .kpi-sub { @apply mt-1 text-[12.5px] text-[#8a9bb5]; }
 .code { @apply mt-2.5 max-h-[380px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[#1f2b40] bg-[#060910] p-3 font-mono text-xs; }
-.banner-err { @apply mb-4 rounded-lg border border-rose-400/45 bg-red-900/25 px-3.5 py-2.5 text-[13px] text-rose-200; }

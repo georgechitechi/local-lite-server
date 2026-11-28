@@ -111,7 +111,7 @@ export function SlideOver({
         </div>
 
         {footer && (
-          <div className="slideover-footer">
+          <div className="flex flex-row flex-nowrap items-center justify-between gap-2.5 border-t border-[#1f2b40] bg-[#111927] px-5 py-3.5">
             {footer}
           </div>
         )}

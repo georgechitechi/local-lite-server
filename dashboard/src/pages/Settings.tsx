@@ -36,7 +36,7 @@ export function Settings({
   };
 
   return (
-    <div className="two-col">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <PageCard
         title="Authentication"
         subtitle="Optional SERVER_API_KEY override for this browser tab"
