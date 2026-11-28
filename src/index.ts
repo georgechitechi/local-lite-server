@@ -30,6 +30,8 @@ export type {
   OutboxWorker,
   OutboxWorkerOptions,
 } from './services/outbox.js';
+export { defineCron, defineCrons } from './services/crons.js';
+export type { CronContext, CronDef, CronRegistry } from './services/crons.js';
 export {
   defineCommand,
   CommandError,

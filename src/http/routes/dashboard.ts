@@ -18,6 +18,7 @@ import type { LensRegistry } from '../../db/lenses.js';
 import type { ProjectionRegistry } from '../../db/projections.js';
 import type { SchemaDictionary } from '../../db/schema.js';
 import { fromDbRow } from '../../db/tableStorage.js';
+import type { CronWorker } from '../../services/crons.js';
 import type { AuthContext } from '../authContext.js';
 import type { WsStats } from '../ws.js';
 import { serveDashboardAsset } from './dashboardAssets.js';
@@ -32,6 +33,7 @@ export function dashboardRoutes(deps: {
   cmdRuntime: CommandRuntime;
   lenses: LensRegistry;
   projections: ProjectionRegistry;
+  cronWorker?: CronWorker;
   getWsStats: () => WsStats;
 }) {
   const {
@@ -44,6 +46,7 @@ export function dashboardRoutes(deps: {
     cmdRuntime,
     lenses,
     projections,
+    cronWorker,
     getWsStats,
   } = deps;
   const startedAt = Date.now();
@@ -342,6 +345,33 @@ export function dashboardRoutes(deps: {
         if (gate.error) return gate.error;
         await apiKeys.deleteKey(params.id);
         return Response.json({ success: true });
+      },
+    },
+    '/api/crons': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const rows = cronWorker ? await cronWorker.list() : [];
+        return Response.json({ rows });
+      },
+    },
+    '/api/crons/run': {
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        if (!cronWorker) {
+          return Response.json({ error: 'Crons disabled.' }, { status: 400 });
+        }
+        const body = (await request.json().catch(() => ({}))) as { name?: string };
+        try {
+          const res = await cronWorker.runNow(String(body.name ?? ''));
+          return Response.json({ success: true, ...res });
+        } catch (err) {
+          return Response.json(
+            { error: err instanceof Error ? err.message : 'Cron run failed.' },
+            { status: 404 },
+          );
+        }
       },
     },
   };

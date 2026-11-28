@@ -63,12 +63,8 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
   },
 };
 
-export function resolveAppDialect(db: SqlExecutor): AppDialect {
-  return isSqlite(db) ? 'sqlite' : db.dialect;
-}
-
 export function getDialectSpec(db: SqlExecutor): DialectSpec {
-  return DIALECT_SPECS[resolveAppDialect(db)];
+  return DIALECT_SPECS[isSqlite(db) ? 'sqlite' : db.dialect];
 }
 
 export { isSqlite } from './sqlite.js';

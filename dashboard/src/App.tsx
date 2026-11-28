@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Clock,
   Database,
   History,
   KeyRound,
@@ -23,6 +24,7 @@ import {
 import { AuthKeys } from './pages/AuthKeys';
 import { ChangeLog } from './pages/ChangeLog';
 import { Commands } from './pages/Commands';
+import { Crons } from './pages/Crons';
 import { DataBrowser } from './pages/DataBrowser';
 import { Lenses } from './pages/Lenses';
 import { Outbox } from './pages/Outbox';
@@ -35,6 +37,7 @@ type PageId =
   | 'lenses'
   | 'commands'
   | 'outbox'
+  | 'crons'
   | 'changelog'
   | 'auth'
   | 'settings';
@@ -45,6 +48,7 @@ const NAV: Array<{ id: PageId; label: string; icon: typeof Activity }> = [
   { id: 'lenses', label: 'Sync Lenses & WS', icon: Layers },
   { id: 'commands', label: 'Commands', icon: Terminal },
   { id: 'outbox', label: 'Outbox Queue', icon: MailCheck },
+  { id: 'crons', label: 'Scheduled Jobs', icon: Clock },
   { id: 'changelog', label: 'Change Log', icon: History },
   { id: 'auth', label: 'Auth & API Keys', icon: KeyRound },
 ];
@@ -226,6 +230,9 @@ export function App() {
               {page === 'commands' && <Commands stats={stats} token={token} />}
               {page === 'outbox' && (
                 <Outbox token={token} onError={setError} />
+              )}
+              {page === 'crons' && (
+                <Crons token={token} onError={setError} />
               )}
               {page === 'changelog' && (
                 <ChangeLog

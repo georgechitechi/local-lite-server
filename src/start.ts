@@ -27,6 +27,11 @@ import {
   resolveProjectionsFile,
   type ProjectionRegistry,
 } from './db/projections.js';
+import {
+  loadCronsFile,
+  resolveCronsFile,
+  type CronRegistry,
+} from './services/crons.js';
 import { loadRoutesFile, resolveRoutesFile } from './services/routes.js';
 import {
   createOutboxWorker,
@@ -132,6 +137,10 @@ export async function start() {
   const customRoutes = routesFile
     ? await loadRoutesFile(routesFile)
     : undefined;
+  const cronsFile = resolveCronsFile(settings.cronsPath);
+  const crons: CronRegistry = cronsFile
+    ? await loadCronsFile(cronsFile)
+    : new Map();
   const database = await createDatabase(settings);
 
   try {
@@ -163,6 +172,7 @@ export async function start() {
     customRoutes,
     lenses,
     projections,
+    crons,
   );
   const server = createHttpServer(app);
   const host = process.env.SERVER_HOST || '127.0.0.1';
@@ -210,6 +220,7 @@ export async function start() {
       console.error(`[local-lite-server] outbox "${rec.topic}" failed:`, err),
   });
   const stopOutbox = outboxWorker.start();
+  const stopCrons = app.cronWorker.start();
 
   listen(() => {
     const addr =
@@ -226,6 +237,7 @@ export async function start() {
       : watchCommandsDir(settings.commandsDir, commands);
   const shutdown = () => {
     stopOutbox();
+    stopCrons();
     stopWatch();
     server.close();
     void broker

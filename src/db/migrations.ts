@@ -107,6 +107,18 @@ const CORE_TABLES: Record<string, TableDef> = {
     `,
     indexes: { idx_api_keys_project: 'project_id' },
   },
+  _lls_crons: {
+    columns: `
+      name VARCHAR(128) NOT NULL PRIMARY KEY,
+      schedule VARCHAR(64) NOT NULL,
+      next_run_at BIGINT NOT NULL,
+      last_run_at BIGINT NULL,
+      last_status VARCHAR(16) NULL,
+      last_error TEXT NULL,
+      locked_until BIGINT NULL
+    `,
+    indexes: { idx_crons_next_run: 'next_run_at' },
+  },
 };
 
 function expandTokens(sql: string, spec: DialectSpec): string {
@@ -183,6 +195,9 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       '_server_sync_clock',
       'compacted_floor',
       'BIGINT NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      `CREATE TABLE IF NOT EXISTS _lls_crons (\n      ${expandTokens(CORE_TABLES._lls_crons.columns.trim(), spec)}\n    )${spec.tableOpts}`,
     );
     return { applied };
   });

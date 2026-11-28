@@ -23,6 +23,10 @@ import { createAuthContext } from './http/authContext.js';
 import { dashboardRoutes } from './http/routes/dashboard.js';
 import { syncRoutes } from './http/routes/sync.js';
 import { createWsUpgradeHandler, PresenceHub } from './http/ws.js';
+import {
+  createCronWorker,
+  type CronRegistry,
+} from './services/crons.js';
 import type {
   CustomRoutesFactory,
   CustomRoutesMap,
@@ -40,6 +44,7 @@ export function createApp(
   customRoutesInput?: CustomRoutesMap | CustomRoutesFactory,
   lenses: LensRegistry = new Map(),
   projections: ProjectionRegistry = new Map(),
+  crons: CronRegistry = new Map(),
 ) {
   const broker = brokerOverride ?? createSyncEventBroker();
   const storage = new TableSyncStorage(executor, { schema, rules, broker });
@@ -51,6 +56,15 @@ export function createApp(
     schema,
     broker,
     projections,
+  });
+  const cronWorker = createCronWorker({
+    db: executor,
+    registry: crons,
+    cmdRuntime,
+    schema,
+    broker,
+    onError: (err, name) =>
+      console.error(`[local-lite-server] cron "${name}" failed:`, err),
   });
   const authLimiter = createDistributedRateLimiter(
     executor,
@@ -169,6 +183,7 @@ export function createApp(
             cmdRuntime,
             lenses,
             projections,
+            cronWorker,
             getWsStats: handleUpgrade.getStats,
           })
         : {}),
@@ -181,5 +196,6 @@ export function createApp(
     presence,
     broker,
     cmdRuntime,
+    cronWorker,
   };
 }

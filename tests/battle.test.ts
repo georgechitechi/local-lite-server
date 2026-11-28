@@ -3,10 +3,14 @@ import { createSyncEventBroker } from 'local-lite/server';
 import { createApiKeyService } from '../src/auth/apiKeys.js';
 import { defineCommand, type CommandRegistry } from '../src/commands/index.js';
 import { loadSettings } from '../src/config.js';
+import { createDatabase } from '../src/db/client.js';
+import { defineLenses } from '../src/db/lenses.js';
+import { runMigrations } from '../src/db/migrations.js';
 import { defineProjection, defineProjections } from '../src/db/projections.js';
 import { normalizeSchema } from '../src/db/schema.js';
 import { decodeWsFrames, encodeWsFrame, PresenceHub } from '../src/http/ws.js';
 import { createApp } from '../src/server.js';
+import { createCronWorker, defineCrons } from '../src/services/crons.js';
 import { createOutboxWorker } from '../src/services/outbox.js';
 
 const env = {
@@ -207,5 +211,113 @@ describe('Battle Tests: Security, Limits, Framing & Concurrency', () => {
     expect(slowQueries).toBe(1);
     expect(r1).toEqual({ processed: 0, delivered: 0, failed: 0 });
     expect(r2).toEqual({ processed: 0, delivered: 0, failed: 0 });
+  });
+
+  it('serializes concurrent SQLite write transactions and prevents multi-worker cron double-execution', async () => {
+    const sqliteSettings = loadSettings({
+      DB_DIALECT: 'sqlite',
+      DB_PATH: ':memory:',
+      SERVER_API_KEY: 'admin-key',
+      APP_SECRET: 's'.repeat(32),
+    });
+    const db = await createDatabase(sqliteSettings);
+    try {
+      await runMigrations(db.executor);
+      await db.executor.execute(
+        'CREATE TABLE IF NOT EXISTS "items" ("id" VARCHAR(128) PRIMARY KEY, "name" TEXT, "updated_at" BIGINT NOT NULL, "deleted" INTEGER NOT NULL DEFAULT 0)',
+      );
+
+      let cronRuns = 0;
+      const registry = defineCrons({
+        syncJob: {
+          intervalMs: 60_000,
+          handler: async () => {
+            cronRuns += 1;
+            await new Promise((r) => setTimeout(r, 15));
+          },
+        },
+      });
+      const lenses = defineLenses({
+        allItems: { table: 'items' },
+      });
+      const app = createApp(
+        sqliteSettings,
+        db.executor,
+        schema,
+        new Map(),
+        {},
+        undefined,
+        undefined,
+        lenses,
+        new Map(),
+        registry,
+      );
+
+      // 10 parallel sync writes on SQLite must serialize cleanly with monotonic timestamps
+      const syncResponses = await Promise.all(
+        Array.from({ length: 10 }, (_, i) =>
+          app.fetch(
+            new Request('http://localhost/sync', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer admin-key',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                operations: [
+                  {
+                    id: `op-${i}`,
+                    tableName: 'items',
+                    rowId: `row-${i}`,
+                    operation: 'UPDATE',
+                    payload: { name: `Item ${i}` },
+                  },
+                ],
+              }),
+            }),
+          ),
+        ),
+      );
+      expect(syncResponses.every((r) => r.status === 200)).toBe(true);
+
+      // Seed at t0, then race two competing cron workers at t0 + 120s
+      await app.cronWorker.list();
+      const w2 = createCronWorker({
+        db: db.executor,
+        registry,
+        cmdRuntime: app.cmdRuntime,
+        schema,
+        broker: app.broker,
+      });
+      const future = Date.now() + 120_000;
+      const [a, b] = await Promise.all([
+        app.cronWorker.processDue(future),
+        w2.processDue(future),
+      ]);
+      expect(cronRuns).toBe(1);
+      expect([...a, ...b]).toEqual(['syncJob']);
+
+      // Malformed inputs return 400/404, never 500
+      const badArgs = await app.fetch(
+        new Request('http://localhost/sync/lens/allItems?args={broken', {
+          headers: { Authorization: 'Bearer admin-key' },
+        }),
+      );
+      expect(badArgs.status).toBe(400);
+
+      const missingCron = await app.fetch(
+        new Request('http://localhost/api/crons/run', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer admin-key',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ name: 'nope' }),
+        }),
+      );
+      expect(missingCron.status).toBe(404);
+    } finally {
+      await db.close();
+    }
   });
 });
