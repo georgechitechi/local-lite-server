@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
 interface BackupRecord {
@@ -87,6 +88,7 @@ export function Backups({
   return (
     <PageCard
       title={`Database Backups (${backups.length})`}
+      subtitle="Exported JSON snapshots of all schema tables"
       icon={<HardDrive size={16} />}
       actions={
         <button
@@ -98,55 +100,73 @@ export function Backups({
         </button>
       }
     >
-      <table className="table">
-        <thead>
-          <tr>
-            <th>File</th>
-            <th>Records</th>
-            <th>Size</th>
-            <th>Status</th>
-            <th>Created</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {backups.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="kpi-sub">
-                No backups created yet.
-              </td>
-            </tr>
-          ) : (
-            backups.map((b) => (
-              <tr key={b.id}>
-                <td className="mono">{b.fileName}</td>
-                <td>{b.recordCount}</td>
-                <td className="mono">{formatBytes(b.sizeBytes)}</td>
-                <td>
-                  <span className="pill pill-ok">{b.status}</span>
-                </td>
-                <td className="mono">{new Date(b.createdAt).toLocaleString()}</td>
-                <td>
-                  <div className="row" style={{ gap: 6 }}>
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => void downloadBackup(b.fileName)}
-                    >
-                      <Download size={12} /> Download
-                    </button>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => void deleteBackup(b.fileName)}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      <DataTable
+        rows={backups}
+        rowKey={(b) => b.id}
+        defaultPageSize={10}
+        emptyTitle="No backups created yet"
+        emptyDescription="Click Create Backup to export a full JSON snapshot."
+        columns={[
+          {
+            key: 'fileName',
+            header: 'File',
+            render: (b) => <span className="font-mono text-xs">{b.fileName}</span>,
+          },
+          {
+            key: 'records',
+            header: 'Records',
+            align: 'right',
+            render: (b) => <span className="tabular-nums">{b.recordCount.toLocaleString()}</span>,
+          },
+          {
+            key: 'size',
+            header: 'Size',
+            align: 'right',
+            render: (b) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">{formatBytes(b.sizeBytes)}</span>
+            ),
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            render: (b) => (
+              <span className="inline-flex rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                {b.status}
+              </span>
+            ),
+          },
+          {
+            key: 'created',
+            header: 'Created',
+            render: (b) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">
+                {new Date(b.createdAt).toLocaleString()}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (b) => (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  className="btn btn-sm"
+                  onClick={() => void downloadBackup(b.fileName)}
+                >
+                  <Download size={12} /> Download
+                </button>
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => void deleteBackup(b.fileName)}
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
     </PageCard>
   );
 }

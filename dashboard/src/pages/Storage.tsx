@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FolderArchive, FolderPlus, HardDrive, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
@@ -36,13 +37,15 @@ export function Storage({
   onToast?: (msg: string) => void;
 }) {
   const [selectedBucket, setSelectedBucket] = useState('');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [showCreate, setShowCreate] = useState(false);
   const [bucketName, setBucketName] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
 
-  const query = selectedBucket
-    ? `/api/storage?bucket=${encodeURIComponent(selectedBucket)}`
-    : '/api/storage';
+  const query = `/api/storage?limit=${pageSize}&offset=${page * pageSize}${
+    selectedBucket ? `&bucket=${encodeURIComponent(selectedBucket)}` : ''
+  }`;
 
   const [{ buckets, files, totalFiles, totalBytes }, load] = useDashboardData<{
     buckets: BucketRecord[];
@@ -100,19 +103,25 @@ export function Storage({
   };
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <div className="kpi-grid">
-        <div className="card">
-          <div className="card-title">Buckets</div>
-          <div className="kpi">{buckets.length}</div>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
+          <div className="text-xs font-medium text-[#8a9bb5]">Buckets</div>
+          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
+            {buckets.length}
+          </div>
         </div>
-        <div className="card">
-          <div className="card-title">Stored Files</div>
-          <div className="kpi">{totalFiles}</div>
+        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
+          <div className="text-xs font-medium text-[#8a9bb5]">Stored Files</div>
+          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
+            {totalFiles}
+          </div>
         </div>
-        <div className="card">
-          <div className="card-title">Total Size</div>
-          <div className="kpi">{formatBytes(totalBytes)}</div>
+        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
+          <div className="text-xs font-medium text-[#8a9bb5]">Total Size</div>
+          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
+            {formatBytes(totalBytes)}
+          </div>
         </div>
       </div>
 
@@ -132,108 +141,142 @@ export function Storage({
           </button>
         }
       >
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Visibility</th>
-              <th>Created</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {buckets.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="kpi-sub">
-                  No storage buckets configured.
-                </td>
-              </tr>
-            ) : (
-              buckets.map((b) => (
-                <tr key={b.name}>
-                  <td className="mono">{b.name}</td>
-                  <td>
-                    <span
-                      className={`pill ${b.visibility === 'public' ? 'pill-ok' : ''}`}
-                    >
-                      {b.visibility}
-                    </span>
-                  </td>
-                  <td className="mono">{new Date(b.createdAt).toLocaleString()}</td>
-                  <td>
-                    <div className="row" style={{ gap: 6 }}>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() =>
-                          setSelectedBucket(selectedBucket === b.name ? '' : b.name)
-                        }
-                      >
-                        {selectedBucket === b.name ? 'Show All' : 'Filter Files'}
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => void deleteBucket(b.name)}
-                      >
-                        <Trash2 size={12} /> Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+        <DataTable
+          rows={buckets}
+          rowKey={(b) => b.name}
+          defaultPageSize={10}
+          emptyTitle="No storage buckets configured"
+          emptyDescription="Create a bucket to organize uploaded files."
+          columns={[
+            {
+              key: 'name',
+              header: 'Name',
+              render: (b) => <span className="font-mono text-xs">{b.name}</span>,
+            },
+            {
+              key: 'visibility',
+              header: 'Visibility',
+              render: (b) => (
+                <span
+                  className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                    b.visibility === 'public'
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : 'border-[#1f2b40] bg-[#0c121e] text-[#8a9bb5]'
+                  }`}
+                >
+                  {b.visibility}
+                </span>
+              ),
+            },
+            {
+              key: 'created',
+              header: 'Created',
+              render: (b) => (
+                <span className="font-mono text-xs text-[#8a9bb5]">
+                  {new Date(b.createdAt).toLocaleString()}
+                </span>
+              ),
+            },
+            {
+              key: 'actions',
+              header: 'Actions',
+              align: 'right',
+              render: (b) => (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setSelectedBucket(selectedBucket === b.name ? '' : b.name);
+                      setPage(0);
+                    }}
+                  >
+                    {selectedBucket === b.name ? 'Show All' : 'Filter Files'}
+                  </button>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() => void deleteBucket(b.name)}
+                  >
+                    <Trash2 size={12} /> Delete
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
       </PageCard>
 
       <PageCard
-        title={`Files (${files.length})`}
+        title={`Files (${totalFiles})`}
         subtitle={selectedBucket ? `Filtered by bucket: ${selectedBucket}` : 'All buckets'}
         icon={<FolderArchive size={16} />}
         actions={
           selectedBucket ? (
-            <button className="btn btn-sm" onClick={() => setSelectedBucket('')}>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setSelectedBucket('');
+                setPage(0);
+              }}
+            >
               Show All Buckets
             </button>
           ) : undefined
         }
       >
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Bucket</th>
-              <th>Type</th>
-              <th>Size</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {files.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="kpi-sub">
-                  No files found.
-                </td>
-              </tr>
-            ) : (
-              files.map((f) => (
-                <tr key={f.id}>
-                  <td className="mono">{f.name}</td>
-                  <td>{f.bucket}</td>
-                  <td className="mono">{f.mime_type}</td>
-                  <td className="mono">{formatBytes(Number(f.size_bytes))}</td>
-                  <td>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => void deleteFile(f.storage_key)}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+        <DataTable
+          rows={files}
+          rowKey={(f) => String(f.id)}
+          page={page}
+          pageSize={pageSize}
+          total={totalFiles}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setPageSize(next);
+            setPage(0);
+          }}
+          emptyTitle="No files found"
+          emptyDescription="Uploaded files will appear here."
+          columns={[
+            {
+              key: 'name',
+              header: 'Name',
+              render: (f) => <span className="font-mono text-xs">{f.name}</span>,
+            },
+            {
+              key: 'bucket',
+              header: 'Bucket',
+              render: (f) => <span className="text-xs">{f.bucket}</span>,
+            },
+            {
+              key: 'mime',
+              header: 'Type',
+              render: (f) => <span className="font-mono text-xs text-[#8a9bb5]">{f.mime_type}</span>,
+            },
+            {
+              key: 'size',
+              header: 'Size',
+              align: 'right',
+              render: (f) => (
+                <span className="font-mono text-xs text-[#8a9bb5]">
+                  {formatBytes(Number(f.size_bytes))}
+                </span>
+              ),
+            },
+            {
+              key: 'actions',
+              header: 'Actions',
+              align: 'right',
+              render: (f) => (
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => void deleteFile(f.storage_key)}
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              ),
+            },
+          ]}
+        />
       </PageCard>
 
       <SlideOver

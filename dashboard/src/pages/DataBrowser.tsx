@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   Columns,
+  Copy,
   Database,
   Pencil,
   Plus,
@@ -10,10 +9,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
-
-const PAGE_SIZE = 25;
 
 export function DataBrowser({
   stats,
@@ -29,6 +27,7 @@ export function DataBrowser({
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [showInsert, setShowInsert] = useState(false);
   const [showSchema, setShowSchema] = useState(false);
   const [draftJson, setDraftJson] = useState('{\n  "title": "New item"\n}');
@@ -48,7 +47,7 @@ export function DataBrowser({
     total: number;
   }>(
     table
-      ? `/api/rows?table=${encodeURIComponent(table)}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&includeDeleted=${includeDeleted ? '1' : '0'}&q=${encodeURIComponent(search)}`
+      ? `/api/rows?table=${encodeURIComponent(table)}&limit=${pageSize}&offset=${page * pageSize}&includeDeleted=${includeDeleted ? '1' : '0'}&q=${encodeURIComponent(search)}`
       : null,
     token,
     { rows: [], total: 0 },
@@ -110,17 +109,17 @@ export function DataBrowser({
   if (tables.length === 0) {
     return (
       <PageCard title="Data Browser" icon={<Database size={16} />}>
-        <div className="kpi-sub">No schema tables defined.</div>
+        <div className="py-6 text-center text-sm text-[#8a9bb5]">
+          No schema tables defined.
+        </div>
       </PageCard>
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
     <PageCard
       title={table ? `Data Browser — ${table}` : 'Data Browser'}
-      subtitle={`${total} row(s)`}
+      subtitle={`${total.toLocaleString()} row(s)`}
       icon={<Database size={16} />}
       actions={
         <>
@@ -152,7 +151,7 @@ export function DataBrowser({
               placeholder="Search text or id..."
             />
           </div>
-          <label className="kpi-sub" style={{ margin: 0, cursor: 'pointer' }}>
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#8a9bb5]">
             <input
               type="checkbox"
               checked={includeDeleted}
@@ -160,7 +159,7 @@ export function DataBrowser({
                 setIncludeDeleted(e.target.checked);
                 setPage(0);
               }}
-            />{' '}
+            />
             Include deleted
           </label>
           <button className="btn btn-sm" onClick={() => setShowSchema((v) => !v)}>
@@ -175,7 +174,7 @@ export function DataBrowser({
                 template[col] = t.includes('number') ? 0 : t.includes('boolean') ? false : '';
               }
               if (Object.keys(template).length) setDraftJson(JSON.stringify(template, null, 2));
-              setShowInsert((v) => !v);
+              setShowInsert(true);
             }}
           >
             <Plus size={14} /> Insert Row
@@ -183,83 +182,93 @@ export function DataBrowser({
         </>
       }
     >
-
       {showSchema && (
-        <div style={{ margin: '12px 0', padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
-          <div className="card-title">Schema Columns — {table}</div>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <div className="mb-4 rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 p-3.5">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8a9bb5]">
+            Schema: {table}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             {Object.entries(tableFields).map(([col, type]) => (
-              <span key={col} className="pill pill-muted">
-                <strong>{col}</strong>: {String(type)}
+              <span
+                key={col}
+                className="inline-flex items-center gap-1 rounded-full border border-[#1f2b40] bg-[#111927] px-2.5 py-0.5 text-xs"
+              >
+                <strong className="text-[#e6edf7]">{col}</strong>
+                <span className="text-[#8a9bb5]">: {String(type)}</span>
               </span>
             ))}
           </div>
         </div>
       )}
 
-      <table className="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Payload</th>
-            <th>Updated</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={4} className="kpi-sub">
-                No rows found.
-              </td>
-            </tr>
-          ) : (
-            rows.map((r) => (
-              <tr key={r.id}>
-                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.id}</td>
-                <td>
-                  <pre className="code" style={{ margin: 0, maxHeight: 120 }}>
-                    {JSON.stringify(r, null, 2)}
-                  </pre>
-                </td>
-                <td className="mono">{r.updated_at ? new Date(r.updated_at).toLocaleString() : '—'}</td>
-                <td>
-                  <div className="row" style={{ gap: 6 }}>
-                    <button className="btn btn-sm" onClick={() => startEdit(r)}>
-                      <Pencil size={12} /> Edit
-                    </button>
-                    <button className="btn btn-danger btn-sm" onClick={() => removeRow(r.id)}>
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
-        <span className="kpi-sub">
-          Showing {rows.length} of {total} rows (page {page + 1} / {totalPages})
-        </span>
-        <div className="row" style={{ gap: 6 }}>
-          <button
-            className="btn btn-sm"
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-          >
-            <ChevronLeft size={14} /> Prev
-          </button>
-          <button
-            className="btn btn-sm"
-            disabled={page + 1 >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next <ChevronRight size={14} />
-          </button>
-        </div>
-      </div>
+      <DataTable
+        rows={rows}
+        rowKey={(r) => String(r.id)}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={setPage}
+        onPageSizeChange={(next) => {
+          setPageSize(next);
+          setPage(0);
+        }}
+        emptyTitle={`No rows in ${table}`}
+        emptyDescription="Insert a row or adjust your search filter."
+        columns={[
+          {
+            key: 'id',
+            header: 'ID',
+            render: (r) => (
+              <div className="flex items-center gap-1.5 font-mono text-xs">
+                <span className="max-w-[140px] truncate" title={String(r.id)}>
+                  {r.id}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard?.writeText(String(r.id))}
+                  title="Copy ID"
+                  className="text-[#8a9bb5] hover:text-[#38bdf8]"
+                >
+                  <Copy size={12} />
+                </button>
+              </div>
+            ),
+          },
+          {
+            key: 'payload',
+            header: 'Payload',
+            render: (r) => (
+              <pre className="code m-0 max-h-28 overflow-auto text-[11px]">
+                {JSON.stringify(r, null, 2)}
+              </pre>
+            ),
+          },
+          {
+            key: 'updated',
+            header: 'Updated',
+            render: (r) => (
+              <span className="whitespace-nowrap font-mono text-xs text-[#8a9bb5]">
+                {r.updated_at ? new Date(r.updated_at).toLocaleString() : '—'}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (r) => (
+              <div className="inline-flex items-center gap-1.5">
+                <button className="btn btn-sm" onClick={() => startEdit(r)}>
+                  <Pencil size={12} /> Edit
+                </button>
+                <button className="btn btn-danger btn-sm" onClick={() => void removeRow(r.id)}>
+                  <Trash2 size={12} /> Delete
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <SlideOver
         open={showInsert}

@@ -1,5 +1,6 @@
 import { Clock, Play } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
 interface CronRow {
@@ -46,62 +47,75 @@ export function Crons({
       subtitle="Define jobs in src/crons.ts"
       icon={<Clock size={16} />}
     >
-      {rows.length === 0 ? (
-        <div className="kpi-sub">No scheduled jobs registered.</div>
-      ) : (
-        <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Schedule</th>
-                  <th>Status</th>
-                  <th>Last Run</th>
-                  <th>Next Run</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.name}>
-                    <td className="mono">{r.name}</td>
-                    <td className="mono">{r.schedule}</td>
-                    <td>
-                      <span
-                        className={`pill ${
-                          r.lastStatus === 'error'
-                            ? 'pill-err'
-                            : r.enabled
-                              ? 'pill-ok'
-                              : 'pill-muted'
-                        }`}
-                      >
-                        {r.lastStatus ?? (r.enabled ? 'scheduled' : 'disabled')}
-                      </span>
-                      {r.lastError && (
-                        <div className="kpi-sub" style={{ color: '#f87171' }}>
-                          {r.lastError}
-                        </div>
-                      )}
-                    </td>
-                    <td className="mono">
-                      {r.lastRunAt ? new Date(r.lastRunAt).toLocaleString() : '—'}
-                    </td>
-                    <td className="mono">
-                      {r.nextRunAt ? new Date(r.nextRunAt).toLocaleString() : '—'}
-                    </td>
-                    <td>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => void runNow(r.name)}
-                      >
-                        <Play size={12} /> Run now
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-        )}
+      <DataTable
+        rows={rows}
+        rowKey={(r) => r.name}
+        defaultPageSize={10}
+        emptyTitle="No scheduled jobs registered"
+        emptyDescription="Export cron handlers in src/crons.ts to schedule recurring jobs."
+        columns={[
+          {
+            key: 'name',
+            header: 'Name',
+            render: (r) => <span className="font-mono text-xs">{r.name}</span>,
+          },
+          {
+            key: 'schedule',
+            header: 'Schedule',
+            render: (r) => <span className="font-mono text-xs text-[#8a9bb5]">{r.schedule}</span>,
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            render: (r) => {
+              const cls =
+                r.lastStatus === 'error'
+                  ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                  : r.enabled
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : 'border-[#1f2b40] bg-[#0c121e] text-[#8a9bb5]';
+              return (
+                <div>
+                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+                    {r.lastStatus ?? (r.enabled ? 'scheduled' : 'disabled')}
+                  </span>
+                  {r.lastError && (
+                    <div className="mt-1 text-xs text-rose-400">{r.lastError}</div>
+                  )}
+                </div>
+              );
+            },
+          },
+          {
+            key: 'lastRun',
+            header: 'Last Run',
+            render: (r) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">
+                {r.lastRunAt ? new Date(r.lastRunAt).toLocaleString() : 'Never'}
+              </span>
+            ),
+          },
+          {
+            key: 'nextRun',
+            header: 'Next Run',
+            render: (r) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">
+                {r.nextRunAt ? new Date(r.nextRunAt).toLocaleString() : '—'}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (r) => (
+              <button className="btn btn-sm" onClick={() => void runNow(r.name)}>
+                <Play size={12} /> Run now
+              </button>
+            ),
+          },
+        ]}
+      />
     </PageCard>
   );
 }

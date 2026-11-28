@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, Pencil, Plus, Sliders, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 import { SlideOver } from '../components/SlideOver';
 
@@ -81,6 +82,7 @@ export function EnvVars({
   return (
     <PageCard
       title={`Environment Variables (${vars.length})`}
+      subtitle="Runtime overrides stored in _lls_env_vars"
       icon={<Sliders size={16} />}
       actions={
         <button className="btn btn-primary btn-sm" onClick={openCreate}>
@@ -88,54 +90,59 @@ export function EnvVars({
         </button>
       }
     >
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Key</th>
-            <th>Value</th>
-            <th>Updated</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vars.length === 0 ? (
-            <tr>
-              <td colSpan={4} className="kpi-sub">
-                No runtime environment overrides saved.
-              </td>
-            </tr>
-          ) : (
-            vars.map((v) => (
-              <tr key={v.key}>
-                <td className="mono">{v.key}</td>
-                <td className="mono">
-                  {v.isSecret ? (
-                    <span className="row" style={{ gap: 6 }}>
-                      <Lock size={12} /> {v.value}
-                    </span>
-                  ) : (
-                    v.value
-                  )}
-                </td>
-                <td className="mono">{new Date(v.updatedAt).toLocaleString()}</td>
-                <td>
-                  <div className="row" style={{ gap: 6 }}>
-                    <button className="btn btn-sm" onClick={() => openEdit(v)}>
-                      <Pencil size={12} /> Edit
-                    </button>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={() => void deleteVar(v.key)}
-                    >
-                      <Trash2 size={12} /> Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      <DataTable
+        rows={vars}
+        rowKey={(v) => v.key}
+        defaultPageSize={10}
+        emptyTitle="No runtime environment overrides"
+        emptyDescription="Add a variable to apply and persist runtime config."
+        columns={[
+          {
+            key: 'key',
+            header: 'Key',
+            render: (v) => <span className="font-mono text-xs">{v.key}</span>,
+          },
+          {
+            key: 'value',
+            header: 'Value',
+            render: (v) =>
+              v.isSecret ? (
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#8a9bb5]">
+                  <Lock size={12} /> {v.value}
+                </span>
+              ) : (
+                <span className="font-mono text-xs">{v.value}</span>
+              ),
+          },
+          {
+            key: 'updated',
+            header: 'Updated',
+            render: (v) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">
+                {new Date(v.updatedAt).toLocaleString()}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (v) => (
+              <div className="inline-flex items-center gap-1.5">
+                <button className="btn btn-sm" onClick={() => openEdit(v)}>
+                  <Pencil size={12} /> Edit
+                </button>
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => void deleteVar(v.key)}
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <SlideOver
         open={drawerOpen}

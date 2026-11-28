@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MailCheck, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
 export function Outbox({
@@ -48,62 +49,76 @@ export function Outbox({
             <option value="delivered">Delivered</option>
             <option value="dead_letter">Dead Letter</option>
           </select>
-          <button className="btn" onClick={purgeDelivered}>
+          <button className="btn btn-sm" onClick={purgeDelivered}>
             <Trash2 size={14} /> Purge Delivered
           </button>
         </>
       }
     >
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Topic</th>
-            <th>Status</th>
-            <th>Attempts</th>
-            <th>Last Error</th>
-            <th>Payload</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="kpi-sub">
-                Outbox is empty.
-              </td>
-            </tr>
-          ) : (
-            rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.topic}</td>
-                <td>
-                  <span
-                    className={`pill ${r.status === 'delivered' ? 'ok' : r.status === 'dead_letter' ? 'bad' : 'warn'}`}
-                  >
-                    {r.status}
-                  </span>
-                </td>
-                <td>{r.attempts}</td>
-                <td style={{ color: 'var(--bad)', fontSize: 12 }}>
-                  {r.last_error || ''}
-                </td>
-                <td>
-                  <pre className="code" style={{ margin: 0, maxHeight: 100 }}>
-                    {r.payload_json}
-                  </pre>
-                </td>
-                <td>
-                  {r.status !== 'delivered' && (
-                    <button className="btn" onClick={() => retry(r.id)}>
-                      <RotateCcw size={13} /> Retry
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      <DataTable
+        rows={rows}
+        rowKey={(r) => String(r.id)}
+        defaultPageSize={10}
+        emptyTitle="Outbox is empty"
+        emptyDescription="Queued webhook and side-effect events appear here."
+        columns={[
+          {
+            key: 'topic',
+            header: 'Topic',
+            render: (r) => <span className="font-mono text-xs">{r.topic}</span>,
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            render: (r) => {
+              const cls =
+                r.status === 'delivered'
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                  : r.status === 'dead_letter'
+                    ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-300';
+              return (
+                <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+                  {r.status}
+                </span>
+              );
+            },
+          },
+          {
+            key: 'attempts',
+            header: 'Attempts',
+            align: 'right',
+            render: (r) => <span className="tabular-nums">{r.attempts}</span>,
+          },
+          {
+            key: 'error',
+            header: 'Last Error',
+            render: (r) => (
+              <span className="text-xs text-rose-400">{r.last_error || '—'}</span>
+            ),
+          },
+          {
+            key: 'payload',
+            header: 'Payload',
+            render: (r) => (
+              <pre className="code m-0 max-h-24 overflow-auto text-[11px]">
+                {r.payload_json}
+              </pre>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Action',
+            align: 'right',
+            render: (r) =>
+              r.status !== 'delivered' ? (
+                <button className="btn btn-sm" onClick={() => void retry(r.id)}>
+                  <RotateCcw size={12} /> Retry
+                </button>
+              ) : null,
+          },
+        ]}
+      />
     </PageCard>
   );
 }

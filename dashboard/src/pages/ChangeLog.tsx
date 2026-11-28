@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { History, Minimize2 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
 export function ChangeLog({
@@ -17,7 +18,7 @@ export function ChangeLog({
   const [days, setDays] = useState('30');
   const [msg, setMsg] = useState('');
   const [{ rows }, load] = useDashboardData<{ rows: Array<Record<string, any>> }>(
-    '/api/changes?limit=50',
+    '/api/changes?limit=200',
     token,
     { rows: [] },
     'Failed to load change log',
@@ -57,47 +58,51 @@ export function ChangeLog({
             value={days}
             onChange={(e) => setDays(e.target.value)}
           />
-          <button className="btn btn-primary" onClick={compact}>
+          <button className="btn btn-primary btn-sm" onClick={compact}>
             <Minimize2 size={14} /> Compact Older Than Days
           </button>
         </>
       }
     >
       {msg && (
-        <div className="pill ok" style={{ marginBottom: 10 }}>
+        <div className="mb-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
           {msg}
         </div>
       )}
-      <table className="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Table</th>
-            <th>Row ID</th>
-            <th>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={4} className="kpi-sub">
-                No changes logged.
-              </td>
-            </tr>
-          ) : (
-            rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.id}</td>
-                <td>{r.table_name}</td>
-                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>
-                  {r.row_id}
-                </td>
-                <td>{r.ts}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      <DataTable
+        rows={rows}
+        rowKey={(r) => String(r.id)}
+        defaultPageSize={10}
+        emptyTitle="No changes logged"
+        emptyDescription="Mutations synced through the engine will appear here."
+        columns={[
+          {
+            key: 'id',
+            header: 'Seq',
+            render: (r) => <span className="font-mono text-xs">{r.id}</span>,
+          },
+          {
+            key: 'table_name',
+            header: 'Table',
+            render: (r) => <span className="font-mono text-xs">{r.table_name}</span>,
+          },
+          {
+            key: 'row_id',
+            header: 'Row ID',
+            render: (r) => <span className="font-mono text-xs">{r.row_id}</span>,
+          },
+          {
+            key: 'ts',
+            header: 'Timestamp',
+            align: 'right',
+            render: (r) => (
+              <span className="font-mono text-xs text-[#8a9bb5]">
+                {r.ts ? new Date(Number(r.ts)).toLocaleString() : '—'}
+              </span>
+            ),
+          },
+        ]}
+      />
     </PageCard>
   );
 }
