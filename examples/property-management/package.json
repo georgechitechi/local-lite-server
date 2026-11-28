@@ -1,0 +1,11 @@
+{
+  "name": "property-management-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ../../dist/cli.js start",
+    "migrate": "node ../../dist/cli.js migrate",
+    "codegen": "node ../../dist/cli.js codegen --out ./client.ts"
+  }
+}

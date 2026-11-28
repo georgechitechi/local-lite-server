@@ -38,14 +38,6 @@ function mockDb(opts?: { failFirstAttempt?: boolean }) {
       return [...rows.values()];
     },
     execute: async (sql: string, params: any[] = []) => {
-      if (sql.startsWith('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE')) {
-        attempts += 1;
-        if (opts?.failFirstAttempt && attempts === 1) {
-          const err: any = new Error('Deadlock found');
-          err.errno = 1213;
-          throw err;
-        }
-      }
       if (sql.startsWith('UPDATE `_server_sync_clock`')) {
         checkpoint = Number(params[0]);
       } else if (sql.startsWith('INSERT INTO `notes`')) {
@@ -59,7 +51,15 @@ function mockDb(opts?: { failFirstAttempt?: boolean }) {
       }
       return { rowsAffected: 1 };
     },
-    withTransaction: async (fn: any) => fn(ex),
+    withTransaction: async (fn: any) => {
+      attempts += 1;
+      if (opts?.failFirstAttempt && attempts === 1) {
+        const err: any = new Error('Deadlock found');
+        err.errno = 1213;
+        throw err;
+      }
+      return fn(ex);
+    },
   };
   return { ex, getAttempts: () => attempts };
 }

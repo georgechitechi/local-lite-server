@@ -334,7 +334,10 @@ export async function getLensSnapshot(opts: {
   const params = [...lensSql.params, ...rlsSql.params];
 
   return db.withTransaction(async (tx) => {
-    await tx.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    // Postgres requires SET TRANSACTION after BEGIN; MySQL InnoDB already defaults to REPEATABLE READ and errors if set mid-tx.
+    if (tx.dialect === 'postgres') {
+      await tx.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    }
     const clockRows = await tx.query<{ checkpoint?: number }>(
       `SELECT checkpoint FROM ${q(clockTable)} WHERE id = 1`,
     );

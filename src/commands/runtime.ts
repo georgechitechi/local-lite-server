@@ -88,7 +88,8 @@ export function createCommandRuntime(opts: {
     let latestCheckpoint = 0;
 
     const result = await db.withTransaction(async (tx) => {
-      if (isolation === 'serializable') {
+      // Postgres supports SET TRANSACTION inside BEGIN; MySQL rejects changing isolation mid-tx (clock row FOR UPDATE already serializes writes).
+      if (isolation === 'serializable' && tx.dialect === 'postgres') {
         await tx.execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
       }
       const q = (n: string) => quoteIdent(n, tx.dialect);

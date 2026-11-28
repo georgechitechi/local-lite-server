@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team Workspace — local-lite-server</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131926; --border:#232d42; --text:#e6edf7; --muted:#8c9bb5; --accent:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--card); }
+    .row { display:flex; align-items:center; gap:8px; }
+    .btn { padding:7px 12px; border-radius:7px; border:1px solid var(--border); background:#1b2436; color:var(--text); cursor:pointer; font-size:13px; }
+    .btn:hover { border-color:#3b4b6b; }
+    .btn-primary { background:var(--accent); color:#04140a; border-color:var(--accent); font-weight:600; }
+    .btn-danger { background:rgba(239,68,68,.15); color:#fca5a5; border-color:rgba(239,68,68,.3); }
+    input, select, textarea { padding:8px 10px; border-radius:7px; border:1px solid var(--border); background:#0d121d; color:var(--text); font-size:13px; }
+    .container { max-width:1280px; margin:0 auto; padding:20px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr 1fr 300px; gap:14px; margin-top:16px; }
+    @media (max-width:1000px) { .grid { grid-template-columns:1fr; } }
+    .col { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; min-height:360px; }
+    .col h3 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+    .task { background:#0d121d; border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:10px; }
+    .task-title { font-weight:600; font-size:14px; margin-bottom:4px; }
+    .badge { display:inline-block; padding:2px 7px; border-radius:99px; font-size:11px; background:#1b2436; color:var(--muted); }
+    .badge-overdue { background:rgba(239,68,68,.2); color:#fca5a5; }
+    .pill-ok { background:rgba(34,197,94,.16); color:#4ade80; padding:3px 9px; border-radius:99px; font-size:12px; }
+    .muted { color:var(--muted); font-size:12px; }
+    .err { background:rgba(239,68,68,.14); border:1px solid rgba(239,68,68,.35); color:#fca5a5; padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:13px; }
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <strong>Team Workspace</strong>
+      <span id="wsStatus" class="pill-ok hidden">Realtime Connected</span>
+      <span id="presenceInfo" class="muted"></span>
+    </div>
+    <div class="row">
+      <a class="btn" href="/" target="_blank">Admin Console</a>
+      <button id="logoutBtn" class="btn hidden">Sign Out</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="errorBox" class="err hidden"></div>
+
+    <!-- Auth Panel -->
+    <div id="authPanel" class="card" style="max-width:440px;margin:40px auto;">
+      <h2 style="margin-top:0;">Sign in to Team Workspace</h2>
+      <div style="display:grid;gap:10px;">
+        <input id="emailInput" type="email" placeholder="Email (e.g. alice@example.com)" />
+        <input id="passwordInput" type="password" placeholder="Password (min 8 chars)" />
+        <div class="row">
+          <button id="loginBtn" class="btn btn-primary" style="flex:1;">Sign In</button>
+          <button id="signupBtn" class="btn" style="flex:1;">Create Account</button>
+        </div>
+        <hr style="border-color:var(--border);width:100%;" />
+        <button id="demoKeyBtn" class="btn">Quick Sign-In (Dev Admin Key)</button>
+      </div>
+    </div>
+
+    <!-- App Panel -->
+    <div id="appPanel" class="hidden">
+      <div class="card row" style="justify-content:space-between;flex-wrap:wrap;">
+        <div class="row">
+          <label class="muted">Workspace:</label>
+          <select id="wsSelect"></select>
+          <input id="newWsName" placeholder="New workspace name..." />
+          <button id="createWsBtn" class="btn">Create Workspace</button>
+        </div>
+        <div class="row">
+          <input id="newTaskTitle" placeholder="New task title..." style="width:220px;" />
+          <select id="newTaskPriority">
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="low">Low</option>
+          </select>
+          <button id="addTaskBtn" class="btn btn-primary">+ Add Task</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="col"><h3>To Do</h3><div id="col-todo"></div></div>
+        <div class="col"><h3>In Progress</h3><div id="col-in_progress"></div></div>
+        <div class="col"><h3>Done</h3><div id="col-done"></div></div>
+        <div class="col">
+          <h3>Activity Feed (Projections)</h3>
+          <div id="activityList" style="display:grid;gap:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let token = localStorage.getItem('tw_token') || '';
+    let userEmail = localStorage.getItem('tw_email') || '';
+    let workspaces = [];
+    let currentWsId = '';
+    let tasks = [];
+    let comments = [];
+    let activities = [];
+    let wsConn = null;
+
+    function showErr(msg) {
+      const box = $('errorBox');
+      if (!msg) { box.classList.add('hidden'); return; }
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.reason || 'HTTP ' + res.status);
+      return data;
+    }
+
+    async function cmd(name, args = {}) {
+      return api('/cmd/' + name, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ args }),
+      });
+    }
+
+    async function authAction(kind) {
+      try {
+        showErr('');
+        const email = $('emailInput').value.trim();
+        const password = $('passwordInput').value;
+        const res = await api('/auth/' + kind, {
+          method: 'POST',
+          body: JSON.stringify({ email, password, displayName: email.split('@')[0] }),
+        });
+        token = res.token;
+        userEmail = email;
+        localStorage.setItem('tw_token', token);
+        localStorage.setItem('tw_email', userEmail);
+        await bootApp();
+      } catch (e) { showErr(e.message); }
+    }
+
+    async function loadWorkspaces() {
+      const snap = await api('/sync/snapshot/myWorkspaces?format=json');
+      workspaces = snap.rows || [];
+      if (!workspaces.length) {
+        const created = await cmd('workspace/create', { name: 'Engineering' });
+        currentWsId = created.result.id;
+        return loadWorkspaces();
+      }
+      if (!currentWsId || !workspaces.some((w) => w.id === currentWsId)) {
+        currentWsId = workspaces[0].id;
+      }
+      $('wsSelect').innerHTML = workspaces
+        .map((w) => `<option value="${w.id}" ${w.id === currentWsId ? 'selected' : ''}>${w.name}</option>`)
+        .join('');
+    }
+
+    async function loadWorkspaceData() {
+      if (!currentWsId) return;
+      const args = encodeURIComponent(JSON.stringify({ workspaceId: currentWsId }));
+      const [tSnap, cSnap, aSnap] = await Promise.all([
+        api(`/sync/snapshot/workspaceTasks?format=json&args=${args}`),
+        api(`/sync/snapshot/taskComments?format=json&args=${args}`),
+        api(`/sync/snapshot/workspaceActivity?format=json&args=${args}`),
+      ]);
+      tasks = tSnap.rows || [];
+      comments = cSnap.rows || [];
+      activities = (aSnap.rows || []).slice(-20).reverse();
+      render();
+    }
+
+    function connectWs() {
+      if (wsConn) wsConn.close();
+      if (!token || !currentWsId) return;
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsConn = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(token)}`);
+      wsConn.onopen = () => {
+        $('wsStatus').classList.remove('hidden');
+        wsConn.send(JSON.stringify({ type: 'subscribeLens', id: 'tasks', lens: 'workspaceTasks', since: 0, args: { workspaceId: currentWsId } }));
+        wsConn.send(JSON.stringify({ type: 'subscribeLens', id: 'act', lens: 'workspaceActivity', since: 0, args: { workspaceId: currentWsId } }));
+        wsConn.send(JSON.stringify({ type: 'presenceJoin', room: 'ws:' + currentWsId, state: { email: userEmail || 'admin' } }));
+      };
+      wsConn.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'lens.deltas') void loadWorkspaceData();
+        if (msg.type === 'presence.state') {
+          $('presenceInfo').textContent = `${msg.members.length} online`;
+        }
+      };
+      wsConn.onclose = () => $('wsStatus').classList.add('hidden');
+    }
+
+    function render() {
+      for (const status of ['todo', 'in_progress', 'done']) {
+        const list = tasks.filter((t) => t.status === status);
+        $('col-' + status).innerHTML = list.length ? list.map((t) => {
+          const tComments = comments.filter((c) => c.task_id === t.id);
+          return `<div class="task">
+            <div class="row" style="justify-content:space-between;">
+              <span class="task-title">${escapeHtml(t.title)}</span>
+              <span class="badge">${t.priority} · v${t.version}</span>
+            </div>
+            ${t.is_overdue ? '<span class="badge badge-overdue">OVERDUE</span>' : ''}
+            <div class="muted" style="margin:6px 0;">${tComments.length} comment(s)</div>
+            <div class="row" style="flex-wrap:wrap;margin-top:8px;">
+              ${status !== 'todo' ? `<button class="btn" onclick="moveTask('${t.id}','todo',${t.version})">To Do</button>` : ''}
+              ${status !== 'in_progress' ? `<button class="btn" onclick="moveTask('${t.id}','in_progress',${t.version})">In Progress</button>` : ''}
+              ${status !== 'done' ? `<button class="btn" onclick="moveTask('${t.id}','done',${t.version})">Done</button>` : ''}
+              <button class="btn" onclick="promptComment('${t.id}')">Comment</button>
+              <button class="btn btn-danger" onclick="removeTask('${t.id}')">Delete</button>
+            </div>
+          </div>`;
+        }).join('') : '<div class="muted">No tasks</div>';
+      }
+      $('activityList').innerHTML = activities.map((a) =>
+        `<div class="task"><div style="font-size:12px;">${escapeHtml(a.summary)}</div><div class="muted">${new Date(a.created_at).toLocaleTimeString()}</div></div>`
+      ).join('') || '<div class="muted">No activity yet</div>';
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    window.moveTask = async (id, status, expectedVersion) => {
+      try {
+        showErr('');
+        await cmd('workspace/moveTask', { id, status, expectedVersion });
+        await loadWorkspaceData();
+      } catch (e) { showErr(e.message); await loadWorkspaceData(); }
+    };
+    window.promptComment = async (taskId) => {
+      const body = prompt('Add comment:');
+      if (!body) return;
+      try {
+        await cmd('workspace/addComment', { taskId, body, authorEmail: userEmail || 'admin' });
+        await loadWorkspaceData();
+      } catch (e) { showErr(e.message); }
+    };
+    window.removeTask = async (id) => {
+      try {
+        await cmd('workspace/deleteTask', { id });
+        await loadWorkspaceData();
+      } catch (e) { showErr(e.message); }
+    };
+
+    async function bootApp() {
+      $('authPanel').classList.add('hidden');
+      $('appPanel').classList.remove('hidden');
+      $('logoutBtn').classList.remove('hidden');
+      await loadWorkspaces();
+      await loadWorkspaceData();
+      connectWs();
+    }
+
+    $('loginBtn').onclick = () => authAction('login');
+    $('signupBtn').onclick = () => authAction('signup');
+    $('demoKeyBtn').onclick = async () => {
+      token = 'workspace-dev-admin-key';
+      userEmail = 'admin@local';
+      localStorage.setItem('tw_token', token);
+      localStorage.setItem('tw_email', userEmail);
+      await bootApp().catch((e) => showErr(e.message));
+    };
+    $('logoutBtn').onclick = () => {
+      token = '';
+      localStorage.removeItem('tw_token');
+      wsConn?.close();
+      $('appPanel').classList.add('hidden');
+      $('logoutBtn').classList.add('hidden');
+      $('authPanel').classList.remove('hidden');
+    };
+    $('wsSelect').onchange = async (e) => {
+      currentWsId = e.target.value;
+      await loadWorkspaceData();
+      connectWs();
+    };
+    $('createWsBtn').onclick = async () => {
+      const name = $('newWsName').value.trim();
+      if (!name) return;
+      const res = await cmd('workspace/create', { name });
+      $('newWsName').value = '';
+      currentWsId = res.result.id;
+      await loadWorkspaces();
+      await loadWorkspaceData();
+      connectWs();
+    };
+    $('addTaskBtn').onclick = async () => {
+      const title = $('newTaskTitle').value.trim();
+      if (!title || !currentWsId) return;
+      await cmd('workspace/createTask', {
+        workspaceId: currentWsId,
+        title,
+        priority: $('newTaskPriority').value,
+      });
+      $('newTaskTitle').value = '';
+      await loadWorkspaceData();
+    };
+
+    if (token) void bootApp().catch(() => { localStorage.removeItem('tw_token'); token = ''; });
+  </script>
+</body>
+</html>

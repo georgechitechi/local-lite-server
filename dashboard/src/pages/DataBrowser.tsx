@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+
+const PAGE_SIZE = 25;
 
 export function DataBrowser({
   stats,
@@ -14,22 +24,36 @@ export function DataBrowser({
   const tables = stats.tables.map((t) => t.name);
   const [table, setTable] = useState(tables[0] ?? '');
   const [includeDeleted, setIncludeDeleted] = useState(false);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
   const [showInsert, setShowInsert] = useState(false);
+  const [showSchema, setShowSchema] = useState(false);
   const [draftJson, setDraftJson] = useState('{\n  "title": "New item"\n}');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editJson, setEditJson] = useState('');
 
   useEffect(() => {
     if (!table && tables.length > 0) setTable(tables[0]);
   }, [table, tables]);
 
-  const [{ rows }, loadRows] = useDashboardData<{ rows: Array<Record<string, any>> }>(
+  const [{ tables: schemaMap }] = useDashboardData<{
+    tables: Record<string, Record<string, string>>;
+  }>('/api/schema', token, { tables: {} }, 'Failed to load schema', onError);
+
+  const [{ rows, total }, loadRows] = useDashboardData<{
+    rows: Array<Record<string, any>>;
+    total: number;
+  }>(
     table
-      ? `/api/rows?table=${encodeURIComponent(table)}&limit=50&includeDeleted=${includeDeleted ? '1' : '0'}`
+      ? `/api/rows?table=${encodeURIComponent(table)}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&includeDeleted=${includeDeleted ? '1' : '0'}&q=${encodeURIComponent(search)}`
       : null,
     token,
-    { rows: [] },
+    { rows: [], total: 0 },
     'Failed to load rows',
     onError,
   );
+
+  const tableFields = schemaMap[table] ?? {};
 
   const insertRow = async () => {
     try {
@@ -39,9 +63,32 @@ export function DataBrowser({
         body: JSON.stringify({ action: 'insert', table, data }),
       });
       setShowInsert(false);
+      onError('');
       await loadRows();
     } catch (e: any) {
       onError(e?.message || 'Insert failed');
+    }
+  };
+
+  const startEdit = (row: Record<string, any>) => {
+    const { id: _id, updated_at: _u, deleted: _d, ...rest } = row;
+    setEditingId(row.id);
+    setEditJson(JSON.stringify(rest, null, 2));
+  };
+
+  const saveEdit = async () => {
+    if (!editingId) return;
+    try {
+      const data = JSON.parse(editJson);
+      await apiFetch('/api/rows', token, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'update', table, id: editingId, data }),
+      });
+      setEditingId(null);
+      onError('');
+      await loadRows();
+    } catch (e: any) {
+      onError(e?.message || 'Update failed');
     }
   };
 
@@ -61,13 +108,19 @@ export function DataBrowser({
     return <div className="card">No schema tables defined.</div>;
   }
 
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
   return (
     <div className="card">
-      <div className="row">
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <select
           className="select"
           value={table}
-          onChange={(e) => setTable(e.target.value)}
+          onChange={(e) => {
+            setTable(e.target.value);
+            setPage(0);
+            setEditingId(null);
+          }}
         >
           {tables.map((t) => (
             <option key={t} value={t}>
@@ -75,28 +128,68 @@ export function DataBrowser({
             </option>
           ))}
         </select>
+        <div className="row" style={{ gap: 6 }}>
+          <Search size={14} />
+          <input
+            className="input"
+            style={{ width: 190 }}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+            placeholder="Search text or id..."
+          />
+        </div>
         <label className="kpi-sub" style={{ margin: 0, cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={includeDeleted}
-            onChange={(e) => setIncludeDeleted(e.target.checked)}
+            onChange={(e) => {
+              setIncludeDeleted(e.target.checked);
+              setPage(0);
+            }}
           />{' '}
           Include deleted
         </label>
+        <button className="btn" onClick={() => setShowSchema((v) => !v)}>
+          <Columns size={14} /> Schema ({Object.keys(tableFields).length})
+        </button>
         <button
           className="btn btn-primary"
-          onClick={() => setShowInsert((v) => !v)}
+          onClick={() => {
+            const template: Record<string, any> = {};
+            for (const [col, t] of Object.entries(tableFields)) {
+              if (col === 'id' || col === 'updated_at' || col === 'deleted') continue;
+              template[col] = t.includes('number') ? 0 : t.includes('boolean') ? false : '';
+            }
+            if (Object.keys(template).length) setDraftJson(JSON.stringify(template, null, 2));
+            setShowInsert((v) => !v);
+          }}
         >
           <Plus size={14} /> Insert Row
         </button>
       </div>
 
+      {showSchema && (
+        <div style={{ margin: '12px 0', padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
+          <div className="card-title">Schema Columns — {table}</div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {Object.entries(tableFields).map(([col, type]) => (
+              <span key={col} className="pill pill-muted">
+                <strong>{col}</strong>: {String(type)}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {showInsert && (
-        <div style={{ marginBottom: 14 }}>
+        <div style={{ margin: '14px 0' }}>
           <div className="card-title">Insert JSON Row into {table}</div>
           <textarea
             className="textarea"
-            rows={4}
+            rows={5}
             value={draftJson}
             onChange={(e) => setDraftJson(e.target.value)}
           />
@@ -132,24 +225,67 @@ export function DataBrowser({
               <tr key={r.id}>
                 <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.id}</td>
                 <td>
-                  <pre className="code" style={{ margin: 0, maxHeight: 120 }}>
-                    {JSON.stringify(r, null, 2)}
-                  </pre>
+                  {editingId === r.id ? (
+                    <div>
+                      <textarea
+                        className="textarea"
+                        rows={5}
+                        value={editJson}
+                        onChange={(e) => setEditJson(e.target.value)}
+                      />
+                      <div className="row" style={{ marginTop: 6 }}>
+                        <button className="btn btn-primary btn-sm" onClick={saveEdit}>
+                          Save
+                        </button>
+                        <button className="btn btn-sm" onClick={() => setEditingId(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <pre className="code" style={{ margin: 0, maxHeight: 120 }}>
+                      {JSON.stringify(r, null, 2)}
+                    </pre>
+                  )}
                 </td>
-                <td>{r.updated_at}</td>
+                <td className="mono">{r.updated_at ? new Date(r.updated_at).toLocaleString() : '—'}</td>
                 <td>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => removeRow(r.id)}
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
+                  <div className="row" style={{ gap: 6 }}>
+                    <button className="btn btn-sm" onClick={() => startEdit(r)}>
+                      <Pencil size={12} /> Edit
+                    </button>
+                    <button className="btn btn-danger btn-sm" onClick={() => removeRow(r.id)}>
+                      <Trash2 size={12} /> Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))
           )}
         </tbody>
       </table>
+
+      <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
+        <span className="kpi-sub">
+          Showing {rows.length} of {total} rows (page {page + 1} / {totalPages})
+        </span>
+        <div className="row" style={{ gap: 6 }}>
+          <button
+            className="btn btn-sm"
+            disabled={page === 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            <ChevronLeft size={14} /> Prev
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={page + 1 >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next <ChevronRight size={14} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

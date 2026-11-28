@@ -17,6 +17,9 @@ export function Lenses({
   );
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const [sseLog, setSseLog] = useState<string>('Disconnected.');
+  const [sseActive, setSseActive] = useState(false);
+  const sseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     if (!lens && stats.lenses.length > 0) setLens(stats.lenses[0]);
@@ -25,8 +28,28 @@ export function Lenses({
   useEffect(() => {
     return () => {
       wsRef.current?.close();
+      sseRef.current?.close();
     };
   }, []);
+
+  const toggleSse = () => {
+    if (sseRef.current) {
+      sseRef.current.close();
+      sseRef.current = null;
+      setSseActive(false);
+      return;
+    }
+    const es = new EventSource(`/sync/events?token=${encodeURIComponent(token.trim())}`);
+    sseRef.current = es;
+    setSseActive(true);
+    setSseLog('Listening on /sync/events...');
+    es.onmessage = (ev) => {
+      setSseLog((prev) => `${new Date().toLocaleTimeString()} ${ev.data}\n${prev}`.slice(0, 6000));
+    };
+    es.onerror = () => {
+      setSseLog((prev) => `[SSE reconnecting/closed]\n${prev}`.slice(0, 6000));
+    };
+  };
 
   const pullDeltas = async () => {
     if (!lens) return;
@@ -143,6 +166,27 @@ export function Lenses({
         onChange={(e) => setArgsText(e.target.value)}
       />
       <pre className="code">{output}</pre>
+
+      <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <div className="card-title" style={{ margin: 0 }}>
+            Live Sync Event Inspector (/sync/events SSE)
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <span className="kpi-sub">
+              WS Clients: <strong>{stats.ws.connectedClients}</strong> · Rooms:{' '}
+              <strong>{stats.ws.presenceRooms}</strong> ({stats.ws.presenceMembers} members)
+            </span>
+            <button
+              className={`btn btn-sm ${sseActive ? 'btn-danger' : 'btn-primary'}`}
+              onClick={toggleSse}
+            >
+              <Radio size={13} /> {sseActive ? 'Disconnect SSE' : 'Connect /sync/events'}
+            </button>
+          </div>
+        </div>
+        <pre className="code">{sseLog}</pre>
+      </div>
     </div>
   );
 }

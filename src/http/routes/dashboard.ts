@@ -168,6 +168,13 @@ export function dashboardRoutes(deps: {
         return Response.json(buildStatsPayload(statsCache));
       },
     },
+    '/api/schema': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        return Response.json({ tables: schema });
+      },
+    },
     '/api/rows': {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
@@ -181,11 +188,27 @@ export function dashboardRoutes(deps: {
         const limit = clampLimit(url.searchParams.get('limit'), 50, 200);
         const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0);
         const includeDeleted = url.searchParams.get('includeDeleted') === '1';
-        const where = includeDeleted ? '' : `WHERE ${q('deleted')} = ${notDeleted}`;
+        const search = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+        const clauses: string[] = [];
+        const params: unknown[] = [];
+        if (!includeDeleted) clauses.push(`${q('deleted')} = ${notDeleted}`);
+        if (search) {
+          const searchCols = ['id', ...Object.keys(fields).filter((k) => String(fields[k]).includes('string'))];
+          const like = `%${search}%`;
+          clauses.push(`(${searchCols.map((c) => `LOWER(${q(c)}) LIKE ?`).join(' OR ')})`);
+          for (const _ of searchCols) params.push(like);
+        }
+        const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+        const countRows = await db.query<{ n?: number }>(
+          `SELECT COUNT(*) AS n FROM ${q(table)} ${where}`,
+          params,
+        );
         const raw = await db.query<Record<string, any>>(
           `SELECT * FROM ${q(table)} ${where} ORDER BY ${q('updated_at')} DESC LIMIT ${limit} OFFSET ${offset}`,
+          params,
         );
         return Response.json({
+          total: Number(countRows[0]?.n ?? 0),
           rows: raw.map((r) => ({ id: String(r.id), ...fromDbRow(fields, r) })),
         });
       },
@@ -199,12 +222,26 @@ export function dashboardRoutes(deps: {
           return Response.json({ error: `Unknown table "${table}".` }, { status: 400 });
         }
 
-        if (body.action === 'insert') {
+        if (body.action === 'insert' || body.action === 'update') {
           const data = body.data && typeof body.data === 'object' ? body.data : {};
-          const id = newRowId(data.id);
+          const id =
+            body.action === 'update'
+              ? String(body.id ?? data.id ?? '')
+              : newRowId(data.id);
+          if (!id) return Response.json({ error: 'id required.' }, { status: 400 });
           const ts = await db.withTransaction(async (tx) => {
+            const existing =
+              body.action === 'update'
+                ? await tx.query<Record<string, any>>(
+                    `SELECT * FROM ${q(table)} WHERE ${q('id')} = ? LIMIT 1`,
+                    [id],
+                  )
+                : [];
+            const merged = existing[0]
+              ? { ...fromDbRow(fields, existing[0]), ...data }
+              : data;
             const c = await recordChange(tx, table, id);
-            await upsertTableRow(tx, table, fields, id, data, c);
+            await upsertTableRow(tx, table, fields, id, merged, c);
             return c;
           });
           broker.publish({
@@ -212,7 +249,7 @@ export function dashboardRoutes(deps: {
             tableName: table,
             checkpoint: ts,
             rowId: id,
-            op: 'insert',
+            op: body.action === 'update' ? 'patch' : 'insert',
             changedCols: Object.keys(data),
           });
           statsCache = null;
@@ -306,16 +343,66 @@ export function dashboardRoutes(deps: {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
+        const qStr = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
         const keys = await apiKeys.listKeys();
         let accounts: Array<Record<string, any>> = [];
         try {
+          const sql = qStr
+            ? 'SELECT id, email, display_name, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts WHERE LOWER(email) LIKE ? OR LOWER(display_name) LIKE ? ORDER BY created_at DESC LIMIT 100'
+            : 'SELECT id, email, display_name, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts ORDER BY created_at DESC LIMIT 100';
           accounts = await db.query<Record<string, any>>(
-            'SELECT id, email, display_name, created_at FROM _local_auth_accounts ORDER BY created_at DESC LIMIT 100',
+            sql,
+            qStr ? [`%${qStr}%`, `%${qStr}%`] : [],
           );
         } catch {
           accounts = [];
         }
         return Response.json({ keys, accounts });
+      },
+    },
+    '/api/auth/users': {
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const body = (await request.json().catch(() => ({}))) as {
+          action?: 'lock' | 'unlock' | 'delete';
+          id?: string;
+        };
+        const id = String(body.id ?? '').trim();
+        if (!id) return Response.json({ error: 'id required.' }, { status: 400 });
+        if (body.action === 'lock') {
+          await db.execute(
+            'UPDATE _local_auth_accounts SET locked_until = ?, token_version = token_version + 1 WHERE id = ?',
+            [Date.now() + 365 * 86_400_000, id],
+          );
+          return Response.json({ success: true });
+        }
+        if (body.action === 'unlock') {
+          await db.execute(
+            'UPDATE _local_auth_accounts SET locked_until = NULL, failed_login_attempts = 0 WHERE id = ?',
+            [id],
+          );
+          return Response.json({ success: true });
+        }
+        if (body.action === 'delete') {
+          await db.execute('DELETE FROM _local_auth_accounts WHERE id = ?', [id]);
+          return Response.json({ success: true });
+        }
+        return Response.json({ error: 'Unsupported action.' }, { status: 400 });
+      },
+    },
+    '/api/keys/:id/revoke': {
+      POST: async ({
+        request,
+        params,
+      }: {
+        request: Request;
+        params: Record<string, string>;
+      }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        await apiKeys.revokeKey(params.id);
+        return Response.json({ success: true });
       },
     },
     '/api/keys': {
