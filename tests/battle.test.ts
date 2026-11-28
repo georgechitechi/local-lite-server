@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import { createSyncEventBroker } from 'local-lite/server';
+import { createApiKeyService } from '../src/auth/apiKeys.js';
+import { defineCommand, type CommandRegistry } from '../src/commands/index.js';
+import { loadSettings } from '../src/config.js';
+import { defineProjection, defineProjections } from '../src/db/projections.js';
+import { normalizeSchema } from '../src/db/schema.js';
+import { decodeWsFrames, encodeWsFrame, PresenceHub } from '../src/http/ws.js';
+import { createApp } from '../src/server.js';
+import { createOutboxWorker } from '../src/services/outbox.js';
+
+const env = {
+  DB_DIALECT: 'mysql',
+  DB_HOST: 'h',
+  DB_USER: 'u',
+  DB_NAME: 'n',
+  SERVER_API_KEY: 'admin-key',
+  APP_SECRET: 's'.repeat(32),
+} as NodeJS.ProcessEnv;
+
+const schema = normalizeSchema({
+  items: { name: 'string' },
+});
+
+describe('Battle Tests: Security, Limits, Framing & Concurrency', () => {
+  it('encodes and decodes 16-bit (>126B) and 64-bit (>65KB) RFC 6455 frames', () => {
+    const med = Buffer.alloc(300, 'a');
+    const medDecoded = decodeWsFrames(encodeWsFrame(0x1, med));
+    expect(medDecoded.frames).toHaveLength(1);
+    expect(medDecoded.frames[0].payload.equals(med)).toBe(true);
+
+    const large = Buffer.alloc(70_000, 'b');
+    const largeFrame = encodeWsFrame(0x1, large);
+    // Partial buffer returns 0 frames and preserves bytes in rest
+    const partial = decodeWsFrames(largeFrame.subarray(0, 100));
+    expect(partial.frames).toHaveLength(0);
+    expect(partial.rest.length).toBe(100);
+
+    const full = decodeWsFrames(largeFrame);
+    expect(full.frames).toHaveLength(1);
+    expect(full.frames[0].payload.equals(large)).toBe(true);
+  });
+
+  it('tracks PresenceHub rooms, stats, and cleans up on leaveAll', () => {
+    const hub = new PresenceHub();
+    const inboxA: any[] = [];
+    const inboxB: any[] = [];
+    hub.join('room1', 'a', { cursor: 1 }, (m) => inboxA.push(m));
+    hub.join('room1', 'b', { cursor: 2 }, (m) => inboxB.push(m));
+    expect(hub.getStats()).toEqual({ rooms: 1, members: 2 });
+
+    hub.broadcast('room1', 'a', 'ping', { ok: true });
+    expect(inboxB.some((m) => m.type === 'presence.event' && m.from === 'a')).toBe(true);
+    expect(inboxA.some((m) => m.type === 'presence.event')).toBe(false);
+
+    hub.leaveAll('a');
+    expect(hub.getStats()).toEqual({ rooms: 1, members: 1 });
+    hub.leaveAll('b');
+    expect(hub.getStats()).toEqual({ rooms: 0, members: 0 });
+  });
+
+  it('blocks path traversal on /assets/* and rejects non-admin access on /stats.json and /api/*', async () => {
+    const keys = new Map<string, any>();
+    const db: any = {
+      dialect: 'mysql',
+      query: async (sql: string, params: any[] = []) => {
+        if (sql.includes('FROM _lls_api_keys WHERE key_hash')) {
+          for (const k of keys.values()) {
+            if (k.key_hash === params[0]) return [k];
+          }
+        }
+        return [];
+      },
+      execute: async (sql: string, p: any[] = []) => {
+        if (sql.startsWith('INSERT INTO _lls_api_keys')) {
+          keys.set(p[0], {
+            id: p[0],
+            name: p[1],
+            key_prefix: p[2],
+            key_hash: p[3],
+            role: p[4],
+            user_id: p[5],
+            project_id: p[6],
+            expires_at: p[7],
+            revoked_at: null,
+            last_used_at: null,
+            created_at: p[8],
+          });
+        }
+        return { affectedRows: 1 };
+      },
+      withTransaction: async (fn: any) => fn(db),
+    };
+    const app = createApp(loadSettings(env), db, schema);
+
+    // Path traversal attempt must never leak .env
+    const trav = await app.fetch(new Request('http://localhost/assets/../../.env'));
+    expect(trav.status).not.toBe(200);
+    const body = await trav.text();
+    expect(body).not.toContain('SERVER_API_KEY');
+
+    // Non-admin user key is rejected with 403 on admin dashboard APIs
+    const svc = createApiKeyService(db);
+    const { key: userKey } = await svc.createKey({
+      name: 'Readonly User',
+      role: 'user',
+      userId: 'u1',
+    });
+
+    const statsRes = await app.fetch(
+      new Request('http://localhost/stats.json', {
+        headers: { Authorization: `Bearer ${userKey}` },
+      }),
+    );
+    expect(statsRes.status).toBe(403);
+
+    const apiRes = await app.fetch(
+      new Request('http://localhost/api/rows?table=items', {
+        headers: { Authorization: `Bearer ${userKey}` },
+      }),
+    );
+    expect(apiRes.status).toBe(403);
+  });
+
+  it('caps recursive projections at depth 4 and returns 404 for unknown commands', async () => {
+    const rows = new Map<string, any>();
+    let checkpoint = 0;
+    const db: any = {
+      dialect: 'mysql',
+      query: async (sql: string, params: any[] = []) => {
+        if (sql.includes('FOR UPDATE')) return [{ checkpoint }];
+        if (sql.includes('FROM `items` WHERE `id` = ?')) {
+          const r = rows.get(params[0]);
+          return r ? [r] : [];
+        }
+        return [];
+      },
+      execute: async (sql: string, params: any[] = []) => {
+        if (sql.startsWith('UPDATE `_server_sync_clock`')) checkpoint = Number(params[0]);
+        else if (sql.startsWith('INSERT INTO `items`')) {
+          rows.set(params[0], { id: params[0], name: params[1], updated_at: params[2], deleted: params[3] });
+        }
+        return { affectedRows: 1 };
+      },
+      withTransaction: async (fn: any) => fn(db),
+    };
+
+    let projCalls = 0;
+    const projections = defineProjections({
+      looping: defineProjection({
+        on: 'items',
+        handler: async ({ db: txDb }) => {
+          projCalls += 1;
+          await txDb.insert('items', { name: `depth-${projCalls}` });
+        },
+      }),
+    });
+    const commands: CommandRegistry = new Map([
+      ['items/add', defineCommand({ handler: ({ db: txDb }) => txDb.insert('items', { name: 'root' }) })],
+    ]);
+
+    const app = createApp(
+      loadSettings(env),
+      db,
+      schema,
+      commands,
+      {},
+      createSyncEventBroker(),
+      undefined,
+      new Map(),
+      projections,
+    );
+
+    const unknown = await app.fetch(
+      new Request('http://localhost/cmd/items/missing', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer admin-key' },
+      }),
+    );
+    expect(unknown.status).toBe(404);
+
+    const ok = await app.fetch(
+      new Request('http://localhost/cmd/items/add', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer admin-key' },
+      }),
+    );
+    expect(ok.status).toBe(200);
+    // Recursion guard stops at depth 4 instead of overflowing the stack
+    expect(projCalls).toBe(4);
+  });
+
+  it('prevents concurrent outbox worker re-entrancy', async () => {
+    let slowQueries = 0;
+    const db: any = {
+      dialect: 'mysql',
+      query: async () => {
+        slowQueries += 1;
+        await new Promise((r) => setTimeout(r, 30));
+        return [];
+      },
+      execute: async () => ({ affectedRows: 0 }),
+    };
+
+    const worker = createOutboxWorker({ db, handlers: {} });
+    const [r1, r2] = await Promise.all([worker.processBatch(), worker.processBatch()]);
+    expect(slowQueries).toBe(1);
+    expect(r1).toEqual({ processed: 0, delivered: 0, failed: 0 });
+    expect(r2).toEqual({ processed: 0, delivered: 0, failed: 0 });
+  });
+});

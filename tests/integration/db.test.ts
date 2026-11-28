@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { loadSettings } from '../../src/config.js';
 import { createDatabase } from '../../src/db/client.js';
 import {
+  CommandRejection,
   defineCommand,
   type CommandRegistry,
 } from '../../src/commands/index.js';
+import { compactChangeLog } from '../../src/core/changes.js';
+import { defineLens, defineLenses } from '../../src/db/lenses.js';
 import { runMigrations } from '../../src/db/migrations.js';
+import { defineProjection, defineProjections } from '../../src/db/projections.js';
 import { defineRules } from '../../src/db/rules.js';
 import { applySchema, normalizeSchema } from '../../src/db/schema.js';
 import { createApp } from '../../src/server.js';
+import { createOutboxWorker } from '../../src/services/outbox.js';
 
 function parseDbUrl(dialect: 'mysql' | 'postgres', rawUrl: string) {
   const u = new URL(rawUrl);
@@ -31,24 +36,77 @@ async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
     await runMigrations(database.executor);
     const schema = normalizeSchema({
       it_notes: { title: 'string', user_id: 'string', pinned: 'boolean' },
+      it_stats: { user_id: 'string', count: 'number' },
     });
     await applySchema(database.executor, schema);
 
     const rules = defineRules({
       it_notes: {
-        read: ({ userId }, row) => row.user_id === userId,
-        write: ({ userId }, row) => row.user_id === userId,
+        read: 'owner',
+        write: 'owner',
+      },
+      it_stats: {
+        read: 'owner',
       },
     });
     const cmds: CommandRegistry = new Map([
       [
         'notes/create',
-        defineCommand({
-          handler: ({ db }, args: any) => db.insert('it_notes', args),
+        defineCommand<{ title: string; user_id: string; pinned?: boolean; reject?: boolean }>({
+          isolation: 'serializable',
+          handler: async ({ db, emit }, args) => {
+            if (args.reject) {
+              throw new CommandRejection('BAD_NOTE', 'Rejected by domain rule');
+            }
+            const row = await db.insert('it_notes', {
+              title: args.title,
+              user_id: args.user_id,
+              pinned: Boolean(args.pinned),
+            });
+            emit('note.created', { id: row.id });
+            return row;
+          },
         }),
       ],
     ]);
-    const app = createApp(settings, database.executor, schema, cmds, rules);
+    const lenses = defineLenses({
+      myNotes: defineLens({
+        table: 'it_notes',
+        where: ({ auth }) => ({ user_id: auth.userId ?? '' }),
+      }),
+    });
+    const projections = defineProjections({
+      userNoteCount: defineProjection({
+        on: 'it_notes',
+        handler: async ({ db }, change) => {
+          if (change.op !== 'insert' || !change.after) return;
+          const sid = `stat_${change.after.user_id}`;
+          const existing = await db.get('it_stats', sid);
+          if (!existing) {
+            await db.insert('it_stats', {
+              id: sid,
+              user_id: change.after.user_id,
+              count: 1,
+            });
+          } else {
+            await db.patch('it_stats', sid, {
+              count: Number(existing.count) + 1,
+            });
+          }
+        },
+      }),
+    });
+    const app = createApp(
+      settings,
+      database.executor,
+      schema,
+      cmds,
+      rules,
+      undefined,
+      undefined,
+      lenses,
+      projections,
+    );
 
     const signup = await app.fetch(
       new Request('http://x/auth/signup', {
@@ -91,13 +149,14 @@ async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
     );
     expect(blocked.status).toBe(403);
 
-    // Command execution against real SQL engine
+    // Command execution against real SQL engine with Idempotency-Key + projection + outbox
     const created = await app.fetch(
       new Request('http://x/cmd/notes/create', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,
           'content-type': 'application/json',
+          'idempotency-key': `it-idem-${Date.now()}`,
         },
         body: JSON.stringify({
           args: { title: 'Live DB', user_id: user.id, pinned: true },
@@ -105,17 +164,70 @@ async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
       }),
     );
     expect(created.status).toBe(200);
+    const createdBody = (await created.json()) as any;
+    expect(createdBody.checkpoint).toBeGreaterThan(0);
 
-    const pull = await app.fetch(
-      new Request('http://x/sync?tables=it_notes&since=0', {
+    // Rejected command returns 409 and rolls back atomically
+    const rejected = await app.fetch(
+      new Request('http://x/cmd/notes/create', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          args: { title: 'Nope', user_id: user.id, reject: true },
+        }),
+      }),
+    );
+    expect(rejected.status).toBe(409);
+
+    // Lens delta pull + snapshot with RLS SQL pushdown
+    const lensPull = await app.fetch(
+      new Request('http://x/sync/lens/myNotes?since=0', {
         headers: { authorization: `Bearer ${token}` },
       }),
     );
-    expect(pull.status).toBe(200);
-    const pullData = (await pull.json()) as any;
+    expect(lensPull.status).toBe(200);
+    const lensData = (await lensPull.json()) as any;
     expect(
-      pullData.changes.changes.some((c: any) => c.payload?.title === 'Live DB'),
+      lensData.changes.changes.some((c: any) => c.payload?.title === 'Live DB'),
     ).toBe(true);
+
+    const snap = await app.fetch(
+      new Request('http://x/sync/snapshot/myNotes?format=json', {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(snap.status).toBe(200);
+    const snapData = (await snap.json()) as any;
+    expect(snapData.rows.some((r: any) => r.title === 'Live DB')).toBe(true);
+
+    // Outbox worker delivers emitted event from real DB
+    const delivered: string[] = [];
+    const worker = createOutboxWorker({
+      db: database.executor,
+      handlers: {
+        'note.created': async (ev) => {
+          delivered.push(ev.topic);
+        },
+      },
+    });
+    const obRes = await worker.processBatch(Date.now() + 1000);
+    expect(obRes.delivered).toBeGreaterThanOrEqual(1);
+    expect(delivered).toContain('note.created');
+
+    // Compaction + resyncRequired check against real DB
+    await compactChangeLog(database.executor, {
+      cutoffTimestamp: createdBody.checkpoint,
+    });
+    const stalePull = await app.fetch(
+      new Request('http://x/sync/lens/myNotes?since=1', {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    const staleData = (await stalePull.json()) as any;
+    expect(staleData.resyncRequired).toBe(true);
   } finally {
     await database.close();
   }
@@ -124,7 +236,7 @@ async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
 describe.runIf(Boolean(process.env.TEST_MYSQL_URL))(
   'Live MySQL integration',
   () => {
-    it('runs migrations, RLS, functions, and sync', async () => {
+    it('runs migrations, RLS, lenses, snapshots, commands, projections, outbox, and compaction', async () => {
       await runEngineSuite('mysql', process.env.TEST_MYSQL_URL!);
     });
   },
@@ -133,7 +245,7 @@ describe.runIf(Boolean(process.env.TEST_MYSQL_URL))(
 describe.runIf(Boolean(process.env.TEST_POSTGRES_URL))(
   'Live PostgreSQL integration',
   () => {
-    it('runs migrations, RLS, functions, and sync', async () => {
+    it('runs migrations, RLS, lenses, snapshots, commands, projections, outbox, and compaction', async () => {
       await runEngineSuite('postgres', process.env.TEST_POSTGRES_URL!);
     });
   },
