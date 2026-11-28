@@ -3,6 +3,8 @@ import {
   Activity,
   Clock,
   Database,
+  FolderArchive,
+  HardDrive,
   History,
   KeyRound,
   Layers,
@@ -13,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Settings as SettingsIcon,
+  Sliders,
   Terminal,
   X,
   Zap,
@@ -26,16 +29,19 @@ import {
   type StatsPayload,
 } from './api';
 import { AuthKeys } from './pages/AuthKeys';
+import { Backups } from './pages/Backups';
 import { SlideOver } from './components/SlideOver';
 import { ChangeLog } from './pages/ChangeLog';
 import { Commands } from './pages/Commands';
 import { Crons } from './pages/Crons';
 import { DataBrowser } from './pages/DataBrowser';
+import { EnvVars } from './pages/EnvVars';
 import { Lenses } from './pages/Lenses';
 import { LoginGate } from './pages/LoginGate';
 import { Outbox } from './pages/Outbox';
 import { Overview } from './pages/Overview';
 import { Settings } from './pages/Settings';
+import { Storage } from './pages/Storage';
 
 type PageId =
   | 'overview'
@@ -46,6 +52,9 @@ type PageId =
   | 'crons'
   | 'changelog'
   | 'auth'
+  | 'storage'
+  | 'backups'
+  | 'env'
   | 'settings';
 
 const NAV: Array<{ id: PageId; label: string; icon: typeof Activity }> = [
@@ -57,6 +66,9 @@ const NAV: Array<{ id: PageId; label: string; icon: typeof Activity }> = [
   { id: 'crons', label: 'Scheduled Jobs', icon: Clock },
   { id: 'changelog', label: 'Change Log', icon: History },
   { id: 'auth', label: 'Auth & API Keys', icon: KeyRound },
+  { id: 'storage', label: 'Storage', icon: FolderArchive },
+  { id: 'backups', label: 'Backups', icon: HardDrive },
+  { id: 'env', label: 'Env Vars', icon: Sliders },
 ];
 
 function readHashPage(): PageId {
@@ -78,6 +90,12 @@ export function App() {
   const [project, setProject] = useState<string>(getActiveProject);
   const [showCreateProject, setShowCreateProject] = useState<boolean>(false);
   const [newProjectSlug, setNewProjectSlug] = useState<string>('');
+  const [toast, setToast] = useState<string>('');
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3000);
+  }, []);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -334,10 +352,39 @@ export function App() {
               {page === 'auth' && (
                 <AuthKeys token={token} onError={setError} />
               )}
+              {page === 'storage' && (
+                <Storage token={token} onError={setError} onToast={showToast} />
+              )}
+              {page === 'backups' && (
+                <Backups token={token} onError={setError} onToast={showToast} />
+              )}
+              {page === 'env' && (
+                <EnvVars token={token} onError={setError} onToast={showToast} />
+              )}
             </>
           )}
         </main>
       </div>
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            right: 20,
+            bottom: 20,
+            zIndex: 80,
+            padding: '10px 14px',
+            borderRadius: 10,
+            background: 'var(--card)',
+            border: '1px solid rgba(52, 211, 153, 0.45)',
+            color: 'var(--ok)',
+            fontSize: 13,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
 
       <SlideOver
         open={showCreateProject}

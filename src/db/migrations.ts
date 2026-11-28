@@ -121,6 +121,53 @@ const CORE_TABLES: Record<string, TableDef> = {
     `,
     indexes: { idx_crons_next_run: 'next_run_at' },
   },
+  _lls_storage_buckets: {
+    columns: `
+      name VARCHAR(128) NOT NULL PRIMARY KEY,
+      project_id VARCHAR(64) NULL,
+      visibility VARCHAR(16) NOT NULL DEFAULT 'private',
+      created_at BIGINT NOT NULL
+    `,
+    indexes: { idx_buckets_project: 'project_id' },
+  },
+  _lls_storage_files: {
+    columns: `
+      id VARCHAR(64) NOT NULL PRIMARY KEY,
+      project_id VARCHAR(64) NULL,
+      storage_key VARCHAR(255) NOT NULL UNIQUE,
+      bucket VARCHAR(128) NOT NULL,
+      name VARCHAR(255) NOT NULL,
+      mime_type VARCHAR(128) NOT NULL,
+      size_bytes BIGINT NOT NULL,
+      created_at BIGINT NOT NULL
+    `,
+    indexes: {
+      idx_files_bucket: 'bucket',
+      idx_files_project: 'project_id',
+    },
+  },
+  _lls_env_vars: {
+    columns: `
+      var_key VARCHAR(128) NOT NULL PRIMARY KEY,
+      project_id VARCHAR(64) NULL,
+      var_value TEXT NOT NULL,
+      is_secret {BOOL_FALSE},
+      updated_at BIGINT NOT NULL
+    `,
+  },
+  _lls_backups: {
+    columns: `
+      id VARCHAR(64) NOT NULL PRIMARY KEY,
+      project_id VARCHAR(64) NULL,
+      user_id VARCHAR(64) NOT NULL,
+      file_name VARCHAR(255) NOT NULL,
+      status VARCHAR(32) NOT NULL,
+      size_bytes BIGINT NOT NULL,
+      record_count INT NOT NULL,
+      created_at BIGINT NOT NULL
+    `,
+    indexes: { idx_backups_project: 'project_id' },
+  },
 };
 
 function expandTokens(sql: string, spec: DialectSpec): string {
@@ -164,6 +211,7 @@ export const MIGRATIONS = [
   { id: '20261127081945_core_schema' },
   { id: '20261128000000_crons_and_columns' },
   { id: '20261128120000_outbox_and_console' },
+  { id: '20261128140000_admin_tables' },
 ];
 
 const PROJECT_SCOPED_TABLES = [
@@ -221,6 +269,15 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       await ensureColumn(db, '_local_auth_accounts', 'console_active', spec.boolFalse);
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[2].id, Date.now()]);
       applied.push(MIGRATIONS[2].id);
+    }
+    if (!done.has(MIGRATIONS[3].id)) {
+      for (const t of ['_lls_storage_buckets', '_lls_storage_files', '_lls_env_vars', '_lls_backups'] as const) {
+        for (const stmt of buildTableStatements(t, CORE_TABLES[t], spec)) {
+          await db.execute(stmt);
+        }
+      }
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[3].id, Date.now()]);
+      applied.push(MIGRATIONS[3].id);
     }
     return { applied };
   });

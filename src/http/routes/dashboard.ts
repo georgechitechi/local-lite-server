@@ -1,4 +1,8 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  buildUpsertSql,
   quoteIdent,
   type SqlExecutor,
   type SyncEventBroker,
@@ -419,8 +423,8 @@ export function dashboardRoutes(deps: {
         let accounts: Array<Record<string, any>> = [];
         try {
           const sql = qStr
-            ? 'SELECT id, email, display_name, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts WHERE LOWER(email) LIKE ? OR LOWER(display_name) LIKE ? ORDER BY created_at DESC LIMIT 100'
-            : 'SELECT id, email, display_name, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts ORDER BY created_at DESC LIMIT 100';
+            ? 'SELECT id, email, display_name, console_role, console_active, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts WHERE LOWER(email) LIKE ? OR LOWER(display_name) LIKE ? ORDER BY created_at DESC LIMIT 100'
+            : 'SELECT id, email, display_name, console_role, console_active, failed_login_attempts, locked_until, created_at FROM _local_auth_accounts ORDER BY created_at DESC LIMIT 100';
           accounts = await db.query<Record<string, any>>(
             sql,
             qStr ? [`%${qStr}%`, `%${qStr}%`] : [],
@@ -436,11 +440,25 @@ export function dashboardRoutes(deps: {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
         const body = (await request.json().catch(() => ({}))) as {
-          action?: 'lock' | 'unlock' | 'delete';
+          action?: 'lock' | 'unlock' | 'delete' | 'setRole';
           id?: string;
+          consoleRole?: 'super_admin' | 'admin' | null;
         };
         const id = String(body.id ?? '').trim();
         if (!id) return Response.json({ error: 'id required.' }, { status: 400 });
+        if (body.action === 'setRole') {
+          const nextRole =
+            body.consoleRole === 'super_admin' || body.consoleRole === 'admin'
+              ? body.consoleRole
+              : null;
+          const activeVal =
+            db.dialect === 'postgres' ? Boolean(nextRole) : nextRole ? 1 : 0;
+          await db.execute(
+            'UPDATE _local_auth_accounts SET console_role = ?, console_active = ?, updated_at = ? WHERE id = ?',
+            [nextRole, activeVal, Date.now(), id],
+          );
+          return Response.json({ success: true });
+        }
         if (body.action === 'lock') {
           await db.execute(
             'UPDATE _local_auth_accounts SET locked_until = ?, token_version = token_version + 1 WHERE id = ?',
@@ -562,6 +580,261 @@ export function dashboardRoutes(deps: {
             { status: 404 },
           );
         }
+      },
+    },
+    '/api/backups': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const url = new URL(request.url);
+        const file = url.searchParams.get('file');
+        const dir = path.resolve(settings.backupDir);
+        if (!file) {
+          const rows = await db
+            .query<any>(
+              'SELECT id, user_id, file_name, status, size_bytes, record_count, created_at FROM _lls_backups WHERE project_id IS NULL ORDER BY created_at DESC LIMIT 50',
+            )
+            .catch(() => []);
+          return Response.json({
+            backups: rows.map((b) => ({
+              id: String(b.id),
+              userId: String(b.user_id),
+              fileName: String(b.file_name),
+              status: String(b.status),
+              sizeBytes: Number(b.size_bytes),
+              recordCount: Number(b.record_count),
+              createdAt: Number(b.created_at),
+            })),
+          });
+        }
+        const target = path.resolve(dir, path.basename(file));
+        if (!target.startsWith(dir) || !fs.existsSync(target)) {
+          return Response.json({ error: 'Backup not found.' }, { status: 404 });
+        }
+        return new Response(fs.readFileSync(target), {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'content-disposition': `attachment; filename="${path.basename(target)}"`,
+          },
+        });
+      },
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const dir = path.resolve(settings.backupDir);
+        fs.mkdirSync(dir, { recursive: true });
+        const data: Record<string, unknown[]> = {};
+        let recordCount = 0;
+        for (const [table, fields] of Object.entries(schema)) {
+          const rows = await db.query<Record<string, any>>(
+            `SELECT * FROM ${q(table)}`,
+          );
+          data[table] = rows.map((r) => ({
+            id: String(r.id),
+            ...fromDbRow(fields, r),
+          }));
+          recordCount += rows.length;
+        }
+        const now = Date.now();
+        const fileName = `backup-${settings.appName}-${now}.json`;
+        const json = JSON.stringify(
+          {
+            version: 2,
+            dialect: settings.dialect,
+            exportedAt: now,
+            tables: data,
+          },
+          null,
+          2,
+        );
+        fs.writeFileSync(path.join(dir, fileName), json);
+        const backup = {
+          id: crypto.randomUUID(),
+          userId: 'console',
+          fileName,
+          status: 'completed',
+          sizeBytes: Buffer.byteLength(json),
+          recordCount,
+          createdAt: now,
+        };
+        await db.execute(
+          'INSERT INTO _lls_backups (id, project_id, user_id, file_name, status, size_bytes, record_count, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
+          [
+            backup.id,
+            backup.userId,
+            backup.fileName,
+            backup.status,
+            backup.sizeBytes,
+            backup.recordCount,
+            backup.createdAt,
+          ],
+        );
+        return Response.json({ success: true, backup });
+      },
+      DELETE: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const file = path.basename(new URL(request.url).searchParams.get('file') || '');
+        if (!file) return Response.json({ error: 'file required.' }, { status: 400 });
+        const dir = path.resolve(settings.backupDir);
+        const target = path.resolve(dir, file);
+        if (target.startsWith(dir) && fs.existsSync(target)) fs.unlinkSync(target);
+        await db.execute(
+          'DELETE FROM _lls_backups WHERE file_name = ? AND project_id IS NULL',
+          [file],
+        );
+        return Response.json({ success: true });
+      },
+    },
+    '/api/env': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const rows = await db
+          .query<any>(
+            'SELECT var_key, var_value, is_secret, updated_at FROM _lls_env_vars WHERE project_id IS NULL ORDER BY var_key ASC',
+          )
+          .catch(() => []);
+        return Response.json({
+          vars: rows.map((r) => ({
+            key: String(r.var_key),
+            value: r.is_secret ? '••••••••' : String(r.var_value),
+            isSecret: Boolean(r.is_secret),
+            updatedAt: Number(r.updated_at),
+          })),
+        });
+      },
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const body = (await request.json().catch(() => null)) as any;
+        const key = String(body?.key ?? '').trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(key)) {
+          return Response.json(
+            { error: 'Invalid env key (use A-Z, 0-9, _).' },
+            { status: 400 },
+          );
+        }
+        const val = String(body?.value ?? '');
+        const isSecret = Boolean(body?.isSecret);
+        await db.execute(
+          buildUpsertSql({
+            table: '_lls_env_vars',
+            conflictCols: ['var_key'],
+            insertCols: ['var_key', 'project_id', 'var_value', 'is_secret', 'updated_at'],
+            updateCols: ['project_id', 'var_value', 'is_secret', 'updated_at'],
+            dialect: db.dialect,
+          }),
+          [
+            key,
+            null,
+            val,
+            db.dialect === 'postgres' ? isSecret : isSecret ? 1 : 0,
+            Date.now(),
+          ],
+        );
+        process.env[key] = val;
+        return Response.json({ success: true });
+      },
+      DELETE: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const key = new URL(request.url).searchParams.get('key') || '';
+        if (!key) return Response.json({ error: 'key required.' }, { status: 400 });
+        await db.execute(
+          'DELETE FROM _lls_env_vars WHERE var_key = ? AND project_id IS NULL',
+          [key],
+        );
+        return Response.json({ success: true });
+      },
+    },
+    '/api/storage': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const url = new URL(request.url);
+        const bucket = url.searchParams.get('bucket');
+        const limit = clampLimit(url.searchParams.get('limit'), 50);
+        const offset = Math.max(0, Number(url.searchParams.get('offset') || 0));
+        const buckets = await db
+          .query<any>(
+            'SELECT name, visibility, created_at FROM _lls_storage_buckets WHERE project_id IS NULL ORDER BY name ASC',
+          )
+          .catch(() => []);
+        const where = bucket
+          ? 'WHERE project_id IS NULL AND bucket = ?'
+          : 'WHERE project_id IS NULL';
+        const params = bucket ? [bucket] : [];
+        const files = await db
+          .query<any>(
+            `SELECT * FROM _lls_storage_files ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+            params,
+          )
+          .catch(() => []);
+        const [totals] = await db
+          .query<any>(
+            `SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS b FROM _lls_storage_files ${where}`,
+            params,
+          )
+          .catch(() => [{ n: 0, b: 0 }]);
+        return Response.json({
+          buckets: buckets.map((b) => ({
+            name: String(b.name),
+            visibility: b.visibility === 'public' ? 'public' : 'private',
+            createdAt: Number(b.created_at),
+          })),
+          files,
+          totalFiles: Number(totals?.n ?? 0),
+          totalBytes: Number(totals?.b ?? 0),
+        });
+      },
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const body = (await request.json().catch(() => null)) as any;
+        const name = String(body?.name ?? '').trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
+          return Response.json({ error: 'Invalid bucket name.' }, { status: 400 });
+        }
+        const vis = body?.visibility === 'public' ? 'public' : 'private';
+        await db.execute(
+          buildUpsertSql({
+            table: '_lls_storage_buckets',
+            conflictCols: ['name'],
+            insertCols: ['name', 'visibility', 'project_id', 'created_at'],
+            updateCols: ['visibility', 'project_id'],
+            dialect: db.dialect,
+          }),
+          [name, vis, null, Date.now()],
+        );
+        return Response.json({ success: true, name, visibility: vis }, { status: 201 });
+      },
+      DELETE: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const url = new URL(request.url);
+        const bucket = url.searchParams.get('bucket');
+        const key = url.searchParams.get('key');
+        if (bucket) {
+          await db.execute(
+            'DELETE FROM _lls_storage_buckets WHERE name = ? AND project_id IS NULL',
+            [bucket],
+          );
+          return Response.json({ success: true });
+        }
+        if (key) {
+          const uploadRoot = path.resolve(settings.uploadDir);
+          const target = path.resolve(uploadRoot, key);
+          if (target.startsWith(uploadRoot) && fs.existsSync(target)) {
+            fs.unlinkSync(target);
+          }
+          await db.execute(
+            'DELETE FROM _lls_storage_files WHERE storage_key = ? AND project_id IS NULL',
+            [key],
+          );
+          return Response.json({ success: true });
+        }
+        return Response.json({ error: 'bucket or key required.' }, { status: 400 });
       },
     },
   };

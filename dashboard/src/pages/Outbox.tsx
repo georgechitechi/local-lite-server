@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { MailCheck, RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 
 export function Outbox({
   token,
@@ -32,22 +33,27 @@ export function Outbox({
   };
 
   return (
-    <div className="card">
-      <div className="row">
-        <select
-          className="select"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="all">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="delivered">Delivered</option>
-          <option value="dead_letter">Dead Letter</option>
-        </select>
-        <button className="btn" onClick={purgeDelivered}>
-          <Trash2 size={14} /> Purge Delivered
-        </button>
-      </div>
+    <PageCard
+      title={`Outbox Queue (${rows.length})`}
+      icon={<MailCheck size={16} />}
+      actions={
+        <>
+          <select
+            className="select"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="all">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="delivered">Delivered</option>
+            <option value="dead_letter">Dead Letter</option>
+          </select>
+          <button className="btn" onClick={purgeDelivered}>
+            <Trash2 size={14} /> Purge Delivered
+          </button>
+        </>
+      }
+    >
       <table className="table">
         <thead>
           <tr>
@@ -98,6 +104,6 @@ export function Outbox({
           )}
         </tbody>
       </table>
-    </div>
+    </PageCard>
   );
 }

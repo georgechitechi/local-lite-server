@@ -299,6 +299,48 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     );
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
+
+    // 8. Storage buckets, Env vars, Backups, and User Console Role management
+    const adminHdr = { Authorization: 'Bearer admin-key', 'Content-Type': 'application/json' };
+    const mkBucket = await app.fetch(
+      new Request('http://localhost/api/storage', {
+        method: 'POST',
+        headers: adminHdr,
+        body: JSON.stringify({ name: 'avatars', visibility: 'public' }),
+      }),
+    );
+    expect(mkBucket.status).toBe(201);
+    const storageList = (await (
+      await app.fetch(new Request('http://localhost/api/storage', { headers: adminHdr }))
+    ).json()) as any;
+    expect(storageList.buckets[0].name).toBe('avatars');
+
+    const mkEnv = await app.fetch(
+      new Request('http://localhost/api/env', {
+        method: 'POST',
+        headers: adminHdr,
+        body: JSON.stringify({ key: 'MY_SECRET', value: 'topsecret', isSecret: true }),
+      }),
+    );
+    expect(mkEnv.status).toBe(200);
+    const envList = (await (
+      await app.fetch(new Request('http://localhost/api/env', { headers: adminHdr }))
+    ).json()) as any;
+    expect(envList.vars[0]).toMatchObject({ key: 'MY_SECRET', value: '••••••••', isSecret: true });
+
+    const authBefore = (await (
+      await app.fetch(new Request('http://localhost/api/auth', { headers: adminHdr }))
+    ).json()) as any;
+    const targetUser = authBefore.accounts.find((a: any) => a.email === 'team@example.com');
+    const roleRes = await app.fetch(
+      new Request('http://localhost/api/auth/users', {
+        method: 'POST',
+        headers: adminHdr,
+        body: JSON.stringify({ id: targetUser.id, action: 'setRole', consoleRole: 'super_admin' }),
+      }),
+    );
+    expect(roleRes.status).toBe(200);
+
     await close();
   });
 });

@@ -1,5 +1,6 @@
-import { Play } from 'lucide-react';
+import { Clock, Play } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { PageCard } from '../components/PageCard';
 
 interface CronRow {
   name: string;
@@ -40,16 +41,11 @@ export function Crons({
   };
 
   return (
-    <div className="card">
-      <div
-        className="row"
-        style={{ justifyContent: 'space-between', marginBottom: 12 }}
-      >
-        <span className="card-title" style={{ margin: 0 }}>
-          Scheduled Jobs ({rows.length})
-        </span>
-        <span className="kpi-sub">Define jobs in src/crons.ts</span>
-      </div>
+    <PageCard
+      title={`Scheduled Jobs (${rows.length})`}
+      subtitle="Define jobs in src/crons.ts"
+      icon={<Clock size={16} />}
+    >
       {rows.length === 0 ? (
         <div className="kpi-sub">No scheduled jobs registered.</div>
       ) : (

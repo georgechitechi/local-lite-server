@@ -159,6 +159,7 @@ export function AuthKeys({
             <tr>
               <th>Email</th>
               <th>Name</th>
+              <th>Console Role</th>
               <th>Status</th>
               <th>Created</th>
               <th>Actions</th>
@@ -167,7 +168,7 @@ export function AuthKeys({
           <tbody>
             {accounts.length === 0 ? (
               <tr>
-                <td colSpan={5} className="kpi-sub">
+                <td colSpan={6} className="kpi-sub">
                   No user accounts.
                 </td>
               </tr>
@@ -178,6 +179,25 @@ export function AuthKeys({
                   <tr key={a.id}>
                     <td>{a.email}</td>
                     <td>{a.display_name || '—'}</td>
+                    <td>
+                      <select
+                        className="select"
+                        style={{ padding: '4px 8px', fontSize: 12 }}
+                        value={a.console_role || ''}
+                        onChange={async (e) => {
+                          const consoleRole = e.target.value || null;
+                          await apiFetch('/api/auth/users', token, {
+                            method: 'POST',
+                            body: JSON.stringify({ id: a.id, action: 'setRole', consoleRole }),
+                          });
+                          await load();
+                        }}
+                      >
+                        <option value="">user</option>
+                        <option value="admin">admin</option>
+                        <option value="super_admin">super_admin</option>
+                      </select>
+                    </td>
                     <td>
                       <span className={`pill ${locked ? 'pill-err' : 'pill-ok'}`}>
                         {locked ? 'locked' : 'active'}

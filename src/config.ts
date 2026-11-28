@@ -31,6 +31,8 @@ export interface ServerSettings {
   commandsDir?: string;
   cronsPath?: string;
   projectsDir?: string;
+  backupDir: string;
+  uploadDir: string;
   multiInstance: boolean;
   apiKey: string;
   /** Signs user tokens. Enables /auth when set. */
@@ -86,6 +88,8 @@ export function loadSettings(
     commandsDir: env.COMMANDS_DIR || undefined,
     cronsPath: env.CRONS_PATH || undefined,
     projectsDir: env.PROJECTS_DIR || undefined,
+    backupDir: env.BACKUP_DIR || './backups',
+    uploadDir: env.UPLOAD_DIR || './uploads',
     multiInstance: env.MULTI_INSTANCE === 'true',
     apiKey: env.SERVER_API_KEY!,
     appSecret: env.APP_SECRET?.trim() || undefined,
