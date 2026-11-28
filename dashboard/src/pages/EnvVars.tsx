@@ -85,7 +85,7 @@ export function EnvVars({
   return (
     <PageCard
       title={`Environment Variables (${vars.length})`}
-      subtitle="Runtime overrides stored in _lls_env_vars"
+      subtitle="Runtime environment overrides"
       icon={<Sliders size={16} />}
       actions={
         <button className="btn btn-primary btn-sm" onClick={openCreate}>
@@ -150,7 +150,7 @@ export function EnvVars({
       <SlideOver
         open={drawerOpen}
         title={editingKey ? `Edit ${editingKey}` : 'Add Environment Variable'}
-        subtitle="Persisted in _lls_env_vars and applied to runtime"
+        subtitle="Saved and applied to runtime configuration"
         onClose={() => setDrawerOpen(false)}
         footer={
           <>
@@ -204,7 +204,7 @@ export function EnvVars({
       <ConfirmDialog
         open={confirmKey !== null}
         title="Delete Environment Variable"
-        description={`Remove "${confirmKey}" from _lls_env_vars?`}
+        description={`Remove "${confirmKey}" from runtime environment variables?`}
         onCancel={() => setConfirmKey(null)}
         onConfirm={async () => {
           if (confirmKey) {

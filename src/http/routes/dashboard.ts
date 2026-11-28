@@ -103,8 +103,23 @@ export function dashboardRoutes(deps: {
     projections: [...projections.keys()],
   });
 
+  const spaHtml = ({ request }: { request: Request }) =>
+    serveDashboardAsset('index.html', request);
+
   return {
-    '/': { GET: ({ request }: { request: Request }) => serveDashboardAsset('index.html', request) },
+    '/': { GET: spaHtml },
+    '/data': { GET: spaHtml },
+    '/lenses': { GET: spaHtml },
+    '/commands': { GET: spaHtml },
+    '/outbox': { GET: spaHtml },
+    '/crons': { GET: spaHtml },
+    '/changelog': { GET: spaHtml },
+    '/keys': { GET: spaHtml },
+    '/storage': { GET: spaHtml },
+    '/backups': { GET: spaHtml },
+    '/env': { GET: spaHtml },
+    '/profile': { GET: spaHtml },
+    '/settings': { GET: spaHtml },
     '/login': {
       GET: ({ request }: { request: Request }) => {
         const url = new URL(request.url);

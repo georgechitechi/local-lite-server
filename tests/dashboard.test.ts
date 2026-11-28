@@ -178,7 +178,7 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
 
     const app = createApp(settings, db, appSchema);
 
-    // 1. HTML navigation to /login serves dashboard SPA
+    // 1. HTML navigation to /login and /lenses serves dashboard SPA
     const htmlRes = await app.fetch(
       new Request('http://localhost/login', {
         headers: { Accept: 'text/html' },
@@ -186,6 +186,10 @@ describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
     );
     expect(htmlRes.status).toBe(200);
     expect(htmlRes.headers.get('content-type')).toContain('text/html');
+
+    const lensesHtml = await app.fetch(new Request('http://localhost/lenses'));
+    expect(lensesHtml.status).toBe(200);
+    expect(lensesHtml.headers.get('content-type')).toContain('text/html');
 
     // 2. JSON probe returns initial bootstrap state
     const probe1 = (await (

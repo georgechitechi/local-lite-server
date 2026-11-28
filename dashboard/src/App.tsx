@@ -55,7 +55,7 @@ type PageId =
   | 'outbox'
   | 'crons'
   | 'changelog'
-  | 'auth'
+  | 'keys'
   | 'storage'
   | 'backups'
   | 'env'
@@ -86,7 +86,7 @@ const NAV_GROUPS: Array<{
   {
     label: 'Platform',
     items: [
-      { id: 'auth', label: 'Auth & API Keys', icon: KeyRound },
+      { id: 'keys', label: 'Auth & API Keys', icon: KeyRound },
       { id: 'storage', label: 'Storage', icon: FolderArchive },
       { id: 'backups', label: 'Backups', icon: HardDrive },
       { id: 'env', label: 'Env Vars', icon: Sliders },
@@ -96,14 +96,17 @@ const NAV_GROUPS: Array<{
 
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
 
-function readHashPage(): PageId {
-  const h = window.location.hash.replace(/^#/, '') as PageId;
-  if (h === 'settings' || h === 'profile') return h;
-  return NAV.some((n) => n.id === h) ? h : 'overview';
+function readPathPage(): PageId {
+  const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] as PageId;
+  if (seg === 'settings' || seg === 'profile') return seg;
+  if (NAV.some((n) => n.id === seg)) return seg;
+  const hashSeg = window.location.hash.replace(/^#/, '') as PageId;
+  if (hashSeg === 'settings' || hashSeg === 'profile') return hashSeg;
+  return NAV.some((n) => n.id === hashSeg) ? hashSeg : 'overview';
 }
 
 export function App() {
-  const [page, setPage] = useState<PageId>(readHashPage);
+  const [page, setPage] = useState<PageId>(readPathPage);
   const [token, setToken] = useState<string>(getStoredToken);
   const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()));
   const [stats, setStats] = useState<StatsPayload | null>(null);
@@ -197,13 +200,16 @@ export function App() {
   }, [loadStats, autoRefresh, authenticated]);
 
   useEffect(() => {
-    const onHash = () => setPage(readHashPage());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    const onPopState = () => setPage(readPathPage());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const navigate = (next: PageId) => {
-    window.location.hash = `#${next}`;
+    const targetPath = next === 'overview' ? '/' : `/${next}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
     setPage(next);
     setMobileNavOpen(false);
   };
@@ -509,7 +515,7 @@ export function App() {
                   onRefreshStats={loadStats}
                 />
               )}
-              {page === 'auth' && (
+              {page === 'keys' && (
                 <AuthKeys token={token} onError={setError} />
               )}
               {page === 'storage' && (

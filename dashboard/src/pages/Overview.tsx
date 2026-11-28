@@ -140,7 +140,7 @@ export function Overview({
           <div className="mt-2 text-2xl font-bold tabular-nums text-[#e6edf7]">
             {stats.sync.changeLogCount}
           </div>
-          <div className="mt-1 text-xs text-[#8a9bb5]">_server_changes rows</div>
+          <div className="mt-1 text-xs text-[#8a9bb5]">Synced change records</div>
           <Sparkline values={history.changes} color="#38bdf8" />
         </div>
 
