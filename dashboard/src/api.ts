@@ -68,7 +68,7 @@ export async function apiFetch<T = any>(
   if (init.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, credentials: 'include', headers });
   const data = (await res.json().catch(() => ({}))) as T & {
     error?: string;
     rejected?: boolean;

@@ -14,6 +14,7 @@ import {
   upsertTableRow,
 } from '../../core/changes.js';
 import { extractAuthToken, safeEqual } from '../../core/http.js';
+import { createAdminSession } from '../adminSession.js';
 import { clampLimit } from '../../core/sql.js';
 import type { LensRegistry } from '../../db/lenses.js';
 import type { ProjectionRegistry } from '../../db/projections.js';
@@ -62,7 +63,11 @@ export function dashboardRoutes(deps: {
     tables: Array<{ name: string; count: number }>;
   } | null = null;
 
+  const adminSession = createAdminSession(settings, db, apiKeys);
+
   const requireAdmin = async (request: Request) => {
+    const session = await adminSession.authenticate(request);
+    if (session) return { auth: session };
     const auth = await authCtx.resolveAuth(request, true);
     if (!auth) return { error: authCtx.unauthorized() };
     if (!auth.isAdmin) return { error: authCtx.forbidden('Admin key required.') };
@@ -96,31 +101,27 @@ export function dashboardRoutes(deps: {
   return {
     '/': { GET: () => serveDashboardAsset('index.html') },
     '/admin': { GET: () => serveDashboardAsset('index.html') },
-    '/admin/*': { GET: () => serveDashboardAsset('index.html') },
     '/admin/login': {
-      GET: () => serveDashboardAsset('index.html'),
+      GET: ({ request }: { request: Request }) => {
+        const url = new URL(request.url);
+        const wantsHtml =
+          url.searchParams.get('format') !== 'json' &&
+          (request.headers.get('accept') ?? '').includes('text/html');
+        if (wantsHtml) {
+          return serveDashboardAsset('index.html');
+        }
+        return adminSession.getLoginStatus(request);
+      },
+      POST: ({ request }: { request: Request }) =>
+        adminSession.postLogin(request),
+    },
+    '/admin/logout': {
       POST: async ({ request }: { request: Request }) => {
-        const body = (await request.json().catch(() => ({}))) as {
-          apiKey?: string;
-          password?: string;
-          token?: string;
-        };
-        const candidate = String(
-          body.apiKey ?? body.password ?? body.token ?? extractAuthToken(request),
-        ).trim();
-        if (!candidate) {
-          return Response.json({ error: 'API key is required.' }, { status: 400 });
-        }
-        if (safeEqual(candidate, settings.apiKey)) {
-          return Response.json({ ok: true, token: candidate, role: 'admin' });
-        }
-        const keyAuth = await apiKeys.verifyKey(candidate);
-        if (keyAuth?.isAdmin) {
-          return Response.json({ ok: true, token: candidate, role: 'admin' });
-        }
-        return Response.json({ error: 'Invalid admin API key.' }, { status: 401 });
+        const session = await adminSession.authenticate(request).catch(() => null);
+        return adminSession.postLogout(request, session);
       },
     },
+    '/admin/*': { GET: () => serveDashboardAsset('index.html') },
     '/api/endpoints': {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);

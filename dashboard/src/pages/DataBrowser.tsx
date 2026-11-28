@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { SlideOver } from '../components/SlideOver';
 
 const PAGE_SIZE = 25;
 
@@ -184,26 +185,6 @@ export function DataBrowser({
         </div>
       )}
 
-      {showInsert && (
-        <div style={{ margin: '14px 0' }}>
-          <div className="card-title">Insert JSON Row into {table}</div>
-          <textarea
-            className="textarea"
-            rows={5}
-            value={draftJson}
-            onChange={(e) => setDraftJson(e.target.value)}
-          />
-          <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn btn-primary" onClick={insertRow}>
-              Save Row
-            </button>
-            <button className="btn" onClick={() => setShowInsert(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       <table className="table">
         <thead>
           <tr>
@@ -225,28 +206,9 @@ export function DataBrowser({
               <tr key={r.id}>
                 <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.id}</td>
                 <td>
-                  {editingId === r.id ? (
-                    <div>
-                      <textarea
-                        className="textarea"
-                        rows={5}
-                        value={editJson}
-                        onChange={(e) => setEditJson(e.target.value)}
-                      />
-                      <div className="row" style={{ marginTop: 6 }}>
-                        <button className="btn btn-primary btn-sm" onClick={saveEdit}>
-                          Save
-                        </button>
-                        <button className="btn btn-sm" onClick={() => setEditingId(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <pre className="code" style={{ margin: 0, maxHeight: 120 }}>
-                      {JSON.stringify(r, null, 2)}
-                    </pre>
-                  )}
+                  <pre className="code" style={{ margin: 0, maxHeight: 120 }}>
+                    {JSON.stringify(r, null, 2)}
+                  </pre>
                 </td>
                 <td className="mono">{r.updated_at ? new Date(r.updated_at).toLocaleString() : '—'}</td>
                 <td>
@@ -286,6 +248,56 @@ export function DataBrowser({
           </button>
         </div>
       </div>
+
+      <SlideOver
+        open={showInsert}
+        title={`Insert Row into ${table}`}
+        subtitle="Provide JSON fields for the new record"
+        onClose={() => setShowInsert(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setShowInsert(false)}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" onClick={insertRow}>
+              Save Row
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className="textarea"
+          rows={14}
+          value={draftJson}
+          onChange={(e) => setDraftJson(e.target.value)}
+          style={{ fontFamily: 'monospace', fontSize: 13 }}
+        />
+      </SlideOver>
+
+      <SlideOver
+        open={editingId !== null}
+        title={`Edit Row in ${table}`}
+        subtitle={editingId ?? undefined}
+        onClose={() => setEditingId(null)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setEditingId(null)}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" onClick={saveEdit}>
+              Save Changes
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className="textarea"
+          rows={14}
+          value={editJson}
+          onChange={(e) => setEditJson(e.target.value)}
+          style={{ fontFamily: 'monospace', fontSize: 13 }}
+        />
+      </SlideOver>
     </div>
   );
 }

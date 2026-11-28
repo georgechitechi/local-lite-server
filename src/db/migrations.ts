@@ -64,6 +64,8 @@ const CORE_TABLES: Record<string, TableDef> = {
       failed_login_attempts INT NOT NULL DEFAULT 0,
       locked_until BIGINT NULL,
       token_version INT NOT NULL DEFAULT 1,
+      console_role VARCHAR(32) NULL,
+      console_active {BOOL_FALSE},
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL
     `,
@@ -125,6 +127,7 @@ function expandTokens(sql: string, spec: DialectSpec): string {
   return sql
     .replaceAll('{AUTO_ID}', spec.autoId)
     .replaceAll('{LONGTEXT}', spec.longText)
+    .replaceAll('{BOOL_FALSE}', spec.boolFalse)
     .replaceAll('{TS}', spec.timestampCol);
 }
 
@@ -193,6 +196,8 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
         await ensureColumn(db, t, 'project_id', 'VARCHAR(64) NULL');
       }
       await ensureColumn(db, '_server_sync_clock', 'compacted_floor', 'BIGINT NOT NULL DEFAULT 0');
+      await ensureColumn(db, '_local_auth_accounts', 'console_role', 'VARCHAR(32) NULL');
+      await ensureColumn(db, '_local_auth_accounts', 'console_active', spec.boolFalse);
       await db.execute(
         `CREATE TABLE IF NOT EXISTS _lls_crons (\n      ${expandTokens(CORE_TABLES._lls_crons.columns.trim(), spec)}\n    )${spec.tableOpts}`,
       );

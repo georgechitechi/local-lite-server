@@ -32,6 +32,7 @@ import { Commands } from './pages/Commands';
 import { Crons } from './pages/Crons';
 import { DataBrowser } from './pages/DataBrowser';
 import { Lenses } from './pages/Lenses';
+import { LoginGate } from './pages/LoginGate';
 import { Outbox } from './pages/Outbox';
 import { Overview } from './pages/Overview';
 import { Settings } from './pages/Settings';
@@ -67,6 +68,7 @@ function readHashPage(): PageId {
 export function App() {
   const [page, setPage] = useState<PageId>(readHashPage);
   const [token, setToken] = useState<string>(getStoredToken);
+  const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()));
   const [stats, setStats] = useState<StatsPayload | null>(null);
   const [error, setError] = useState<string>('');
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
@@ -74,8 +76,6 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
   const [project, setProject] = useState<string>(getActiveProject);
-  const [loginKey, setLoginKey] = useState<string>('');
-  const [loginErr, setLoginErr] = useState<string>('');
 
   const loadProjects = useCallback(async () => {
     try {
@@ -96,8 +96,9 @@ export function App() {
   }, [token]);
 
   useEffect(() => {
+    if (!authenticated) return;
     void loadProjects();
-  }, [loadProjects]);
+  }, [loadProjects, authenticated]);
 
   const loadStats = useCallback(
     async (force = false) => {
@@ -112,7 +113,7 @@ export function App() {
       } catch (e: any) {
         setStats(null);
         setError(
-          `${e?.message || 'Unauthorized'} — configure SERVER_API_KEY in Settings.`,
+          `${e?.message || 'Unauthorized'} — please sign in again.`,
         );
       }
     },
@@ -120,6 +121,7 @@ export function App() {
   );
 
   useEffect(() => {
+    if (!authenticated) return;
     void loadStats();
     if (!autoRefresh) return;
     const timer = setInterval(() => {
@@ -135,7 +137,7 @@ export function App() {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [loadStats, autoRefresh]);
+  }, [loadStats, autoRefresh, authenticated]);
 
   useEffect(() => {
     const onHash = () => setPage(readHashPage());
@@ -154,53 +156,18 @@ export function App() {
       ? 'Settings'
       : (NAV.find((n) => n.id === page)?.label ?? 'Dashboard');
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginErr('');
-    try {
-      const res = await apiFetch<{ ok: boolean; token: string }>('/admin/login', '', {
-        method: 'POST',
-        body: JSON.stringify({ apiKey: loginKey.trim() }),
-      });
-      setStoredToken(res.token);
-      setToken(res.token);
-      setLoginKey('');
-    } catch (err: any) {
-      setLoginErr(err?.message || 'Invalid admin API key.');
-    }
-  };
-
-  if (!token || (!stats && error)) {
+  if (!authenticated || (!stats && error)) {
     return (
-      <div className="app-shell" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', padding: 20 }}>
-        <form className="card" style={{ width: '100%', maxWidth: 420 }} onSubmit={handleLogin}>
-          <div className="row" style={{ marginBottom: 14 }}>
-            <div className="brand-mark"><Zap size={16} /></div>
-            <div>
-              <div className="brand-name">local-lite-server</div>
-              <div className="kpi-sub">Admin Console Sign In</div>
-            </div>
-          </div>
-          {(loginErr || error) && (
-            <div className="banner-err" style={{ marginBottom: 12 }}>
-              {loginErr || error}
-            </div>
-          )}
-          <div style={{ display: 'grid', gap: 10 }}>
-            <input
-              className="input"
-              type="password"
-              autoFocus
-              value={loginKey}
-              onChange={(e) => setLoginKey(e.target.value)}
-              placeholder="Enter SERVER_API_KEY or admin key..."
-            />
-            <button className="btn btn-primary" type="submit">
-              <KeyRound size={14} /> Sign In to Console
-            </button>
-          </div>
-        </form>
-      </div>
+      <LoginGate
+        externalError={error}
+        onAuthenticated={({ token: nextToken }) => {
+          if (nextToken !== undefined) {
+            setToken(nextToken);
+          }
+          setAuthenticated(true);
+          setError('');
+        }}
+      />
     );
   }
 
@@ -287,9 +254,11 @@ export function App() {
           <button
             className="btn btn-sm"
             title="Sign out"
-            onClick={() => {
+            onClick={async () => {
+              await fetch('/admin/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
               setStoredToken('');
               setToken('');
+              setAuthenticated(false);
               setStats(null);
               setError('');
             }}

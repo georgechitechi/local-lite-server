@@ -6,6 +6,7 @@ export interface DialectSpec {
   id: AppDialect;
   autoId: string;
   longText: string;
+  boolFalse: string;
   timestampCol: string;
   inlineIndexes: boolean;
   ifNotExistsIndex: boolean;
@@ -19,6 +20,7 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     id: 'mysql',
     autoId: 'BIGINT AUTO_INCREMENT PRIMARY KEY',
     longText: 'LONGTEXT',
+    boolFalse: 'TINYINT(1) NOT NULL DEFAULT 0',
     timestampCol: '`timestamp`',
     inlineIndexes: true,
     ifNotExistsIndex: false,
@@ -33,6 +35,7 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     id: 'postgres',
     autoId: 'BIGSERIAL PRIMARY KEY',
     longText: 'TEXT',
+    boolFalse: 'BOOLEAN NOT NULL DEFAULT FALSE',
     timestampCol: '"timestamp"',
     inlineIndexes: false,
     ifNotExistsIndex: true,
@@ -47,6 +50,7 @@ const DIALECT_SPECS: Record<AppDialect, DialectSpec> = {
     id: 'sqlite',
     autoId: 'INTEGER PRIMARY KEY AUTOINCREMENT',
     longText: 'TEXT',
+    boolFalse: 'INTEGER NOT NULL DEFAULT 0',
     timestampCol: '"timestamp"',
     inlineIndexes: false,
     ifNotExistsIndex: true,

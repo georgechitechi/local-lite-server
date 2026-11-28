@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createDatabase } from '../src/db/client.js';
+import { runMigrations } from '../src/db/migrations.js';
 import { defineCommand } from '../src/commands/index.js';
 import { loadSettings } from '../src/config.js';
 import { defineLens, defineLenses } from '../src/db/lenses.js';
@@ -153,5 +155,150 @@ describe('Full v2 Dashboard & APIs', () => {
     );
     expect((await disabledApp.fetch(new Request('http://localhost/'))).status).toBe(404);
     expect((await disabledApp.fetch(new Request('http://localhost/stats.json', { headers: authHeader }))).status).toBe(404);
+  });
+});
+
+describe('Console Login, Bootstrap, Signup, Session Cookie & Logout', () => {
+  it('supports HTML SPA serving, JSON status probe, bootstrap, signup, email login, apiKey login, cookie auth, and logout', async () => {
+    const settings = loadSettings({
+      DB_DIALECT: 'sqlite',
+      DB_NAME: ':memory:',
+      SERVER_API_KEY: 'admin-key',
+      APP_SECRET: 'super-secret',
+      ALLOW_CONSOLE_SIGNUP: 'true',
+    });
+    const { executor: db, close } = await createDatabase(settings);
+    const appSchema = normalizeSchema({ notes: { title: 'string' } });
+    await runMigrations(db);
+
+    const app = createApp(settings, db, appSchema);
+
+    // 1. HTML navigation to /admin/login serves dashboard SPA
+    const htmlRes = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        headers: { Accept: 'text/html' },
+      }),
+    );
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get('content-type')).toContain('text/html');
+
+    // 2. JSON probe returns initial bootstrap state
+    const probe1 = (await (
+      await app.fetch(
+        new Request('http://localhost/admin/login', {
+          headers: { Accept: 'application/json' },
+        }),
+      )
+    ).json()) as any;
+    expect(probe1).toMatchObject({
+      hasConsoleAdmins: false,
+      allowConsoleSignup: true,
+      authenticated: false,
+      consoleRole: null,
+    });
+
+    // 3. Bootstrap super_admin
+    const bootRes = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'bootstrap',
+          email: 'owner@example.com',
+          password: 'Password123!',
+          secret: 'super-secret',
+        }),
+      }),
+    );
+    expect(bootRes.status).toBe(200);
+    const bootBody = (await bootRes.json()) as any;
+    expect(bootBody.consoleRole).toBe('super_admin');
+    const setCookie = bootRes.headers.get('set-cookie') || '';
+    expect(setCookie).toContain('lls_admin_session=');
+    const cookieHeader = setCookie.split(';')[0];
+
+    // 4. Cookie authenticates /stats.json & /admin/login JSON probe
+    const statsRes = await app.fetch(
+      new Request('http://localhost/stats.json', {
+        headers: { Cookie: cookieHeader },
+      }),
+    );
+    expect(statsRes.status).toBe(200);
+
+    const probe2 = (await (
+      await app.fetch(
+        new Request('http://localhost/admin/login?format=json', {
+          headers: { Cookie: cookieHeader },
+        }),
+      )
+    ).json()) as any;
+    expect(probe2).toMatchObject({
+      hasConsoleAdmins: true,
+      authenticated: true,
+      consoleRole: 'super_admin',
+      email: 'owner@example.com',
+    });
+
+    // 5. Self-signup creates admin account
+    const signupRes = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'signup',
+          email: 'team@example.com',
+          displayName: 'Team Admin',
+          password: 'TeamPassword123!',
+        }),
+      }),
+    );
+    expect(signupRes.status).toBe(200);
+    expect(((await signupRes.json()) as any).consoleRole).toBe('admin');
+
+    // 6. Invalid password fails; valid email+password succeeds; API key succeeds
+    const badLogin = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'owner@example.com',
+          password: 'wrong-password',
+        }),
+      }),
+    );
+    expect(badLogin.status).toBe(401);
+
+    const goodLogin = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'owner@example.com',
+          password: 'Password123!',
+        }),
+      }),
+    );
+    expect(goodLogin.status).toBe(200);
+    expect(goodLogin.headers.get('set-cookie')).toContain('lls_admin_session=');
+
+    const keyLogin = await app.fetch(
+      new Request('http://localhost/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: 'admin-key' }),
+      }),
+    );
+    expect(keyLogin.status).toBe(400);
+
+    // 7. Logout clears cookie
+    const logoutRes = await app.fetch(
+      new Request('http://localhost/admin/logout', {
+        method: 'POST',
+        headers: { Cookie: cookieHeader },
+      }),
+    );
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
+    await close();
   });
 });

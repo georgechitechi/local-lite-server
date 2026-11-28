@@ -25,6 +25,7 @@ export interface ServerSettings {
   };
   autoMigrate: boolean;
   dashboard: boolean;
+  allowConsoleSignup: boolean;
   schemaPath?: string;
   rulesPath?: string;
   commandsDir?: string;
@@ -79,6 +80,7 @@ export function loadSettings(
     },
     autoMigrate: env.AUTO_MIGRATE !== 'false',
     dashboard: env.DASHBOARD_ENABLED !== 'false',
+    allowConsoleSignup: env.ALLOW_CONSOLE_SIGNUP === 'true',
     schemaPath: env.SCHEMA_PATH || undefined,
     rulesPath: env.RULES_PATH || undefined,
     commandsDir: env.COMMANDS_DIR || undefined,
