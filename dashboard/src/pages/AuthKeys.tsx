@@ -13,6 +13,7 @@ export function AuthKeys({
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [role, setRole] = useState<'admin' | 'user'>('admin');
+  const [expiryDays, setExpiryDays] = useState<string>('30');
   const [createdKey, setCreatedKey] = useState('');
   const [search, setSearch] = useState('');
 
@@ -29,9 +30,14 @@ export function AuthKeys({
 
   const createKey = async () => {
     if (!name.trim()) return;
+    const days = Number(expiryDays);
     const res = await apiFetch<{ key: string }>('/api/keys', token, {
       method: 'POST',
-      body: JSON.stringify({ name: name.trim(), role }),
+      body: JSON.stringify({
+        name: name.trim(),
+        role,
+        expiresInDays: Number.isFinite(days) && days > 0 ? days : null,
+      }),
     });
     setCreatedKey(res.key);
     setName('');
@@ -69,6 +75,7 @@ export function AuthKeys({
               setCreatedKey('');
               setName('');
               setRole('admin');
+              setExpiryDays('30');
               setShowCreate(true);
             }}
           >
@@ -81,6 +88,7 @@ export function AuthKeys({
               <th>Name</th>
               <th>Prefix</th>
               <th>Role</th>
+              <th>Expires</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -88,35 +96,43 @@ export function AuthKeys({
           <tbody>
             {keys.length === 0 ? (
               <tr>
-                <td colSpan={5} className="kpi-sub">
+                <td colSpan={6} className="kpi-sub">
                   No API keys.
                 </td>
               </tr>
             ) : (
-              keys.map((k) => (
-                <tr key={k.id}>
-                  <td>{k.name}</td>
-                  <td className="mono">{k.keyPrefix}</td>
-                  <td>{k.role}</td>
-                  <td>
-                    <span className={`pill ${k.revokedAt ? 'pill-err' : 'pill-ok'}`}>
-                      {k.revokedAt ? 'revoked' : 'active'}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="row" style={{ gap: 6 }}>
-                      {!k.revokedAt && (
-                        <button className="btn btn-sm" onClick={() => revokeKey(k.id)}>
-                          <Ban size={12} /> Revoke
+              keys.map((k) => {
+                const expired = Boolean(k.expiresAt && Number(k.expiresAt) <= Date.now());
+                return (
+                  <tr key={k.id}>
+                    <td>{k.name}</td>
+                    <td className="mono">{k.keyPrefix}</td>
+                    <td>{k.role}</td>
+                    <td className="mono">
+                      {k.expiresAt ? new Date(Number(k.expiresAt)).toLocaleDateString() : 'Never'}
+                    </td>
+                    <td>
+                      <span
+                        className={`pill ${k.revokedAt || expired ? 'pill-err' : 'pill-ok'}`}
+                      >
+                        {k.revokedAt ? 'revoked' : expired ? 'expired' : 'active'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        {!k.revokedAt && (
+                          <button className="btn btn-sm" onClick={() => revokeKey(k.id)}>
+                            <Ban size={12} /> Revoke
+                          </button>
+                        )}
+                        <button className="btn btn-danger btn-sm" onClick={() => deleteKey(k.id)}>
+                          <Trash2 size={12} /> Delete
                         </button>
-                      )}
-                      <button className="btn btn-danger btn-sm" onClick={() => deleteKey(k.id)}>
-                        <Trash2 size={12} /> Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -192,6 +208,84 @@ export function AuthKeys({
           </tbody>
         </table>
       </div>
+
+      <SlideOver
+        open={showCreate}
+        title="Create API Key"
+        subtitle="Generate a scoped key for clients or services"
+        onClose={() => setShowCreate(false)}
+        footer={
+          createdKey ? (
+            <button className="btn btn-primary" onClick={() => setShowCreate(false)}>
+              Done
+            </button>
+          ) : (
+            <>
+              <button className="btn" onClick={() => setShowCreate(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" disabled={!name.trim()} onClick={createKey}>
+                <Plus size={14} /> Create Key
+              </button>
+            </>
+          )
+        }
+      >
+        {createdKey ? (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div className="kpi-sub">
+              Save this key now — it will not be shown again:
+            </div>
+            <pre className="code" style={{ margin: 0, wordBreak: 'break-all' }}>
+              {createdKey}
+            </pre>
+            <button
+              className="btn"
+              onClick={() => void navigator.clipboard?.writeText(createdKey)}
+            >
+              <Copy size={14} /> Copy to Clipboard
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <span className="kpi-sub">Key Name</span>
+              <input
+                className="input"
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Mobile Sync"
+              />
+            </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <span className="kpi-sub">Role</span>
+              <select
+                className="select"
+                value={role}
+                onChange={(e) => setRole(e.target.value as 'admin' | 'user')}
+              >
+                <option value="admin">admin</option>
+                <option value="user">user</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <span className="kpi-sub">Expiration</span>
+              <select
+                className="select"
+                value={expiryDays}
+                onChange={(e) => setExpiryDays(e.target.value)}
+              >
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="365">1 year</option>
+                <option value="">Never</option>
+              </select>
+            </label>
+          </div>
+        )}
+      </SlideOver>
     </div>
   );
 }

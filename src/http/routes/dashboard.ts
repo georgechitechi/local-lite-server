@@ -505,10 +505,20 @@ export function dashboardRoutes(deps: {
         const body = (await request.json().catch(() => ({}))) as {
           name?: string;
           role?: 'admin' | 'user';
+          expiresInDays?: number | null;
+          expiresAt?: number | null;
         };
+        const days = Number(body.expiresInDays);
+        const expiresAt =
+          body.expiresAt && Number(body.expiresAt) > Date.now()
+            ? Number(body.expiresAt)
+            : Number.isFinite(days) && days > 0
+              ? Date.now() + days * 86_400_000
+              : null;
         const created = await apiKeys.createKey({
           name: String(body.name ?? 'Dashboard Key'),
           role: body.role === 'user' ? 'user' : 'admin',
+          expiresAt,
         });
         return Response.json({ success: true, ...created });
       },

@@ -26,6 +26,7 @@ import {
   type StatsPayload,
 } from './api';
 import { AuthKeys } from './pages/AuthKeys';
+import { SlideOver } from './components/SlideOver';
 import { ChangeLog } from './pages/ChangeLog';
 import { Commands } from './pages/Commands';
 import { Crons } from './pages/Crons';
@@ -75,6 +76,8 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
   const [project, setProject] = useState<string>(getActiveProject);
+  const [showCreateProject, setShowCreateProject] = useState<boolean>(false);
+  const [newProjectSlug, setNewProjectSlug] = useState<string>('');
 
   const loadProjects = useCallback(async () => {
     try {
@@ -214,21 +217,9 @@ export function App() {
               <button
                 className="btn btn-sm"
                 title="Create new project"
-                onClick={async () => {
-                  const slug = window.prompt('New project slug (lowercase a-z, 0-9, -):');
-                  if (!slug) return;
-                  try {
-                    const res = await apiFetch<{ project: { slug: string } }>('/api/projects', token, {
-                      method: 'POST',
-                      body: JSON.stringify({ slug: slug.trim().toLowerCase() }),
-                    });
-                    setActiveProject(res.project.slug);
-                    setProject(res.project.slug);
-                    await loadProjects();
-                    await loadStats(true);
-                  } catch (e: any) {
-                    setError(e?.message || 'Failed to create project');
-                  }
+                onClick={() => {
+                  setNewProjectSlug('');
+                  setShowCreateProject(true);
                 }}
               >
                 <Plus size={13} />
@@ -347,6 +338,54 @@ export function App() {
           )}
         </main>
       </div>
+
+      <SlideOver
+        open={showCreateProject}
+        title="Create New Project"
+        subtitle="Mount an isolated project under /p/:slug"
+        onClose={() => setShowCreateProject(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setShowCreateProject(false)}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!newProjectSlug.trim()}
+              onClick={async () => {
+                const slug = newProjectSlug.trim().toLowerCase();
+                if (!slug) return;
+                try {
+                  const res = await apiFetch<{ project: { slug: string } }>('/api/projects', token, {
+                    method: 'POST',
+                    body: JSON.stringify({ slug }),
+                  });
+                  setActiveProject(res.project.slug);
+                  setProject(res.project.slug);
+                  setShowCreateProject(false);
+                  await loadProjects();
+                  await loadStats(true);
+                } catch (e: any) {
+                  setError(e?.message || 'Failed to create project');
+                }
+              }}
+            >
+              <Plus size={14} /> Create Project
+            </button>
+          </>
+        }
+      >
+        <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+          <span className="kpi-sub">Project Slug (lowercase a-z, 0-9, -)</span>
+          <input
+            className="input"
+            autoFocus
+            value={newProjectSlug}
+            onChange={(e) => setNewProjectSlug(e.target.value)}
+            placeholder="e.g. my-app"
+          />
+        </label>
+      </SlideOver>
     </div>
   );
 }

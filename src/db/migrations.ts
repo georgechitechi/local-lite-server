@@ -131,23 +131,31 @@ function expandTokens(sql: string, spec: DialectSpec): string {
     .replaceAll('{TS}', spec.timestampCol);
 }
 
-function buildCoreStatements(spec: DialectSpec): string[] {
+function buildTableStatements(
+  table: string,
+  def: { columns: string; indexes?: Record<string, string> },
+  spec: DialectSpec,
+): string[] {
   const stmts: string[] = [];
-
-  for (const [table, def] of Object.entries(CORE_TABLES)) {
-    const cols = expandTokens(def.columns.trim(), spec);
-    const indexes = Object.entries(def.indexes ?? {});
-    const inlineIdx = spec.inlineIndexes
-      ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, spec)})`).join('')
-      : '';
-    stmts.push(`CREATE TABLE IF NOT EXISTS ${table} (\n      ${cols}${inlineIdx}\n    )${spec.tableOpts}`);
-    if (!spec.inlineIndexes) {
-      for (const [idx, expr] of indexes) {
-        stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, spec)})`);
-      }
+  const cols = expandTokens(def.columns.trim(), spec);
+  const indexes = Object.entries(def.indexes ?? {});
+  const inlineIdx = spec.inlineIndexes
+    ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, spec)})`).join('')
+    : '';
+  stmts.push(`CREATE TABLE IF NOT EXISTS ${table} (\n      ${cols}${inlineIdx}\n    )${spec.tableOpts}`);
+  if (!spec.inlineIndexes) {
+    for (const [idx, expr] of indexes) {
+      stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, spec)})`);
     }
   }
+  return stmts;
+}
 
+function buildCoreStatements(spec: DialectSpec): string[] {
+  const stmts: string[] = [];
+  for (const [table, def] of Object.entries(CORE_TABLES)) {
+    stmts.push(...buildTableStatements(table, def, spec));
+  }
   stmts.push(spec.insertClockSql);
   return stmts;
 }
@@ -155,6 +163,7 @@ function buildCoreStatements(spec: DialectSpec): string[] {
 export const MIGRATIONS = [
   { id: '20261127081945_core_schema' },
   { id: '20261128000000_crons_and_columns' },
+  { id: '20261128120000_outbox_and_console' },
 ];
 
 const PROJECT_SCOPED_TABLES = [
@@ -198,11 +207,20 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       await ensureColumn(db, '_server_sync_clock', 'compacted_floor', 'BIGINT NOT NULL DEFAULT 0');
       await ensureColumn(db, '_local_auth_accounts', 'console_role', 'VARCHAR(32) NULL');
       await ensureColumn(db, '_local_auth_accounts', 'console_active', spec.boolFalse);
-      await db.execute(
-        `CREATE TABLE IF NOT EXISTS _lls_crons (\n      ${expandTokens(CORE_TABLES._lls_crons.columns.trim(), spec)}\n    )${spec.tableOpts}`,
-      );
+      for (const stmt of buildTableStatements('_lls_crons', CORE_TABLES._lls_crons, spec)) {
+        await db.execute(stmt);
+      }
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[1].id, Date.now()]);
       applied.push(MIGRATIONS[1].id);
+    }
+    if (!done.has(MIGRATIONS[2].id)) {
+      for (const stmt of buildTableStatements('_server_outbox', CORE_TABLES._server_outbox, spec)) {
+        await db.execute(stmt);
+      }
+      await ensureColumn(db, '_local_auth_accounts', 'console_role', 'VARCHAR(32) NULL');
+      await ensureColumn(db, '_local_auth_accounts', 'console_active', spec.boolFalse);
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[2].id, Date.now()]);
+      applied.push(MIGRATIONS[2].id);
     }
     return { applied };
   });

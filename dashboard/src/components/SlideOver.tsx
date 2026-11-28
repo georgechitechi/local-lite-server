@@ -111,16 +111,7 @@ export function SlideOver({
         </div>
 
         {footer && (
-          <div
-            style={{
-              padding: '14px 20px',
-              borderTop: '1px solid var(--border)',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: 8,
-              background: 'var(--card)',
-            }}
-          >
+          <div className="slideover-footer">
             {footer}
           </div>
         )}

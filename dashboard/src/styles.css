@@ -353,6 +353,22 @@ body {
   border-color: var(--bad);
 }
 
+.slideover-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  background: var(--card);
+}
+
+.slideover-footer > .btn {
+  flex: 1;
+  justify-content: center;
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
