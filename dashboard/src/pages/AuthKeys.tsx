@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Ban, Copy, Lock, Plus, Search, Trash2, Unlock } from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
+import { SlideOver } from '../components/SlideOver';
 
 export function AuthKeys({
   token,
@@ -9,6 +10,7 @@ export function AuthKeys({
   token: string;
   onError: (msg: string) => void;
 }) {
+  const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [role, setRole] = useState<'admin' | 'user'>('admin');
   const [createdKey, setCreatedKey] = useState('');
@@ -57,40 +59,22 @@ export function AuthKeys({
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="card">
-        <div className="card-title">API Keys</div>
-        <div className="row">
-          <input
-            className="input"
-            style={{ width: 220 }}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Key name (e.g. Mobile Sync)"
-          />
-          <select
-            className="select"
-            value={role}
-            onChange={(e) => setRole(e.target.value as 'admin' | 'user')}
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          <div className="card-title" style={{ margin: 0 }}>
+            API Keys
+          </div>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setCreatedKey('');
+              setName('');
+              setRole('admin');
+              setShowCreate(true);
+            }}
           >
-            <option value="admin">admin</option>
-            <option value="user">user</option>
-          </select>
-          <button className="btn btn-primary" onClick={createKey}>
-            <Plus size={14} /> Create
+            <Plus size={14} /> Create API Key
           </button>
         </div>
-        {createdKey && (
-          <div className="row" style={{ marginBottom: 12, justifyContent: 'space-between' }}>
-            <pre className="code" style={{ margin: 0, flex: 1 }}>
-              Save this key now (shown once): {createdKey}
-            </pre>
-            <button
-              className="btn btn-sm"
-              onClick={() => void navigator.clipboard?.writeText(createdKey)}
-            >
-              <Copy size={13} /> Copy
-            </button>
-          </div>
-        )}
         <table className="table">
           <thead>
             <tr>

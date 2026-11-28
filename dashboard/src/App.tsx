@@ -6,7 +6,6 @@ import {
   History,
   KeyRound,
   Layers,
-  LogOut,
   MailCheck,
   Menu,
   Pause,
@@ -251,20 +250,6 @@ export function App() {
           >
             <RefreshCw size={13} />
           </button>
-          <button
-            className="btn btn-sm"
-            title="Sign out"
-            onClick={async () => {
-              await fetch('/admin/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-              setStoredToken('');
-              setToken('');
-              setAuthenticated(false);
-              setStats(null);
-              setError('');
-            }}
-          >
-            <LogOut size={13} />
-          </button>
         </div>
       </header>
 
@@ -322,6 +307,14 @@ export function App() {
               autoRefresh={autoRefresh}
               onToggleAutoRefresh={setAutoRefresh}
               stats={stats}
+              onLogout={async () => {
+                await fetch('/admin/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+                setStoredToken('');
+                setToken('');
+                setAuthenticated(false);
+                setStats(null);
+                setError('');
+              }}
             />
           )}
 

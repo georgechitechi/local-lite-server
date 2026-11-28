@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, KeyRound, Trash2 } from 'lucide-react';
+import { Check, KeyRound, LogOut, Trash2 } from 'lucide-react';
 import { setStoredToken, type StatsPayload } from '../api';
 
 export function Settings({
@@ -8,12 +8,14 @@ export function Settings({
   autoRefresh,
   onToggleAutoRefresh,
   stats,
+  onLogout,
 }: {
   token: string;
   onSaveToken: (next: string) => void;
   autoRefresh: boolean;
   onToggleAutoRefresh: (next: boolean) => void;
   stats: StatsPayload | null;
+  onLogout?: () => void | Promise<void>;
 }) {
   const [draft, setDraft] = useState(token);
   const [saved, setSaved] = useState(false);
@@ -78,10 +80,17 @@ export function Settings({
           Auto-refresh metrics every 15 seconds
         </label>
         {stats && (
-          <div className="kpi-sub">
+          <div className="kpi-sub" style={{ marginBottom: onLogout ? 14 : 0 }}>
             Connected to <strong>{stats.server.dialect}</strong> · Node{' '}
             <strong>{stats.server.nodeVersion}</strong> · Multi-instance:{' '}
             <strong>{stats.server.multiInstance ? 'enabled' : 'off'}</strong>
+          </div>
+        )}
+        {onLogout && (
+          <div style={{ paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+            <button className="btn btn-danger" onClick={() => void onLogout()}>
+              <LogOut size={14} /> Sign Out
+            </button>
           </div>
         )}
       </div>

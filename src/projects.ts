@@ -64,8 +64,13 @@ export function buildProjectSettings(
     : {};
   const merged: NodeJS.ProcessEnv = { ...baseEnv, ...fileEnv };
   const dialect = (merged.DB_DIALECT ?? 'sqlite').toLowerCase();
-  if (dialect === 'sqlite' && !fileEnv.DB_PATH && !fileEnv.DB_NAME) {
-    merged.DB_PATH = path.join(projectDir, 'data', `${slug}.sqlite`);
+  if (dialect === 'sqlite') {
+    const rawPath = fileEnv.DB_PATH || fileEnv.DB_NAME;
+    if (!rawPath) {
+      merged.DB_PATH = path.join(projectDir, 'data', `${slug}.sqlite`);
+    } else if (rawPath !== ':memory:' && !path.isAbsolute(rawPath)) {
+      merged.DB_PATH = path.resolve(projectDir, rawPath);
+    }
   } else if (dialect !== 'sqlite' && !fileEnv.DB_NAME && merged.DB_NAME) {
     merged.DB_NAME = `${merged.DB_NAME}_${slug.replace(/-/g, '_')}`;
   }
@@ -106,7 +111,7 @@ export function scaffoldProjectDir(
   const appSecret = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(
     path.join(dir, '.env'),
-    `DB_DIALECT=${dialect}\n${dialect === 'sqlite' ? `DB_PATH=./projects/${slug}/data/${slug}.sqlite\n` : ''}SERVER_API_KEY=${apiKey}\nAPP_SECRET=${appSecret}\nAPP_NAME=${slug}\n`,
+    `DB_DIALECT=${dialect}\n${dialect === 'sqlite' ? `DB_PATH=./data/${slug}.sqlite\n` : ''}SERVER_API_KEY=${apiKey}\nAPP_SECRET=${appSecret}\nAPP_NAME=${slug}\n`,
   );
   fs.writeFileSync(
     path.join(dir, 'src/schema.ts'),
