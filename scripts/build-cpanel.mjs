@@ -3,6 +3,7 @@ import path from 'node:path';
 import { build } from 'esbuild';
 
 const cwd = process.cwd();
+const pkgRoot = path.resolve(import.meta.dirname, '..');
 const outDir = path.resolve(cwd, process.argv[2] || 'dist/cpanel');
 
 fs.rmSync(outDir, { recursive: true, force: true });
@@ -12,9 +13,20 @@ const banner = {
   js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
 };
 
+const external = [
+  'react-native',
+  'expo-sqlite',
+  'expo-file-system',
+  'better-sqlite3',
+  '@libsql/client',
+  '@op-engineering/op-sqlite',
+  'sql.js',
+  'pg-native',
+];
+
 // 1. Bundle server entry (CLI + start + all npm deps) with ESM code-splitting into chunks/
 await build({
-  entryPoints: { app: path.resolve(cwd, 'src/cli.ts') },
+  entryPoints: { app: path.resolve(pkgRoot, 'src/cli.ts') },
   outdir: outDir,
   entryNames: '[name]',
   chunkNames: 'chunks/[name]-[hash]',
@@ -25,22 +37,13 @@ await build({
   target: 'node24',
   format: 'esm',
   minify: true,
-  external: [
-    'react-native',
-    'expo-sqlite',
-    'expo-file-system',
-    'better-sqlite3',
-    '@libsql/client',
-    '@op-engineering/op-sqlite',
-    'sql.js',
-    'pg-native',
-  ],
+  external,
   banner,
   logLevel: 'warning',
 });
 
 // 2. Copy built Vite dashboard assets
-const dashSrc = path.resolve(cwd, 'dashboard/dist');
+const dashSrc = path.resolve(pkgRoot, 'dashboard/dist');
 if (fs.existsSync(dashSrc)) {
   fs.cpSync(dashSrc, path.join(outDir, 'dashboard/dist'), { recursive: true });
 }
@@ -57,6 +60,7 @@ const bundleUserFile = async (candidates, outName) => {
       platform: 'node',
       target: 'node24',
       format: 'esm',
+      external,
       banner,
       logLevel: 'warning',
     });
@@ -102,6 +106,7 @@ if (cmdsDir) {
       platform: 'node',
       target: 'node24',
       format: 'esm',
+      external,
       banner,
       logLevel: 'warning',
     });
@@ -109,7 +114,7 @@ if (cmdsDir) {
 }
 
 // 4. Write minimal package.json + .env.example for cPanel / Passenger
-const rootPkg = JSON.parse(fs.readFileSync(path.resolve(cwd, 'package.json'), 'utf8'));
+const rootPkg = JSON.parse(fs.readFileSync(path.resolve(pkgRoot, 'package.json'), 'utf8'));
 fs.writeFileSync(
   path.join(outDir, 'package.json'),
   JSON.stringify(

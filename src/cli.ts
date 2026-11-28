@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,6 +139,21 @@ if (cmd === 'init') {
     fs.copyFileSync(path.join(srcRoot, rel), dest);
     console.log(`installed ${path.relative(process.cwd(), dest) || dest}`);
   }
+} else if (cmd === 'build:cpanel') {
+  const pkgRoot = [
+    path.resolve(import.meta.dirname, '..'),
+    path.resolve(import.meta.dirname),
+  ].find((d) => fs.existsSync(path.join(d, 'scripts/build-cpanel.mjs')));
+  if (!pkgRoot) {
+    console.error('Could not locate scripts/build-cpanel.mjs');
+    process.exit(1);
+  }
+  const res = spawnSync(
+    process.execPath,
+    [path.join(pkgRoot, 'scripts/build-cpanel.mjs'), ...process.argv.slice(3)],
+    { stdio: 'inherit', cwd: process.cwd() },
+  );
+  process.exit(res.status ?? 1);
 } else if (cmd === '-v' || cmd === '--version') {
   const pkgPath = [
     path.resolve(import.meta.dirname, 'package.json'),
@@ -147,7 +163,7 @@ if (cmd === 'init') {
   console.log(pkg.version);
 } else {
   console.log(
-    'Usage: local-lite-server <init [dir] [--force] | start | migrate [status|diff] | codegen [--out file] | install-skills [--dir path] [--global] | --version>',
+    'Usage: local-lite-server <init [dir] [--force] | start | migrate [status|diff] | codegen [--out file] | build:cpanel [outDir] | install-skills [--dir path] [--global] | --version>',
   );
   process.exit(cmd === '-h' || cmd === '--help' || cmd === 'help' ? 0 : 1);
 }
