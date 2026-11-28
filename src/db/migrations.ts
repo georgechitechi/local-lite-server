@@ -125,8 +125,6 @@ function expandTokens(sql: string, spec: DialectSpec): string {
   return sql
     .replaceAll('{AUTO_ID}', spec.autoId)
     .replaceAll('{LONGTEXT}', spec.longText)
-    .replaceAll('{BOOL_FALSE}', spec.boolFalse)
-    .replaceAll('{BOOL_TRUE}', spec.boolTrue)
     .replaceAll('{TS}', spec.timestampCol);
 }
 
@@ -151,7 +149,10 @@ function buildCoreStatements(spec: DialectSpec): string[] {
   return stmts;
 }
 
-export const MIGRATIONS = [{ id: '20261127081945_core_schema' }];
+export const MIGRATIONS = [
+  { id: '20261127081945_core_schema' },
+  { id: '20261128000000_crons_and_columns' },
+];
 
 const PROJECT_SCOPED_TABLES = [
   '_server_changes',
@@ -187,18 +188,17 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[0].id, Date.now()]);
       applied.push(MIGRATIONS[0].id);
     }
-    for (const t of PROJECT_SCOPED_TABLES) {
-      await ensureColumn(db, t, 'project_id', 'VARCHAR(64) NULL');
+    if (!done.has(MIGRATIONS[1].id)) {
+      for (const t of PROJECT_SCOPED_TABLES) {
+        await ensureColumn(db, t, 'project_id', 'VARCHAR(64) NULL');
+      }
+      await ensureColumn(db, '_server_sync_clock', 'compacted_floor', 'BIGINT NOT NULL DEFAULT 0');
+      await db.execute(
+        `CREATE TABLE IF NOT EXISTS _lls_crons (\n      ${expandTokens(CORE_TABLES._lls_crons.columns.trim(), spec)}\n    )${spec.tableOpts}`,
+      );
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[1].id, Date.now()]);
+      applied.push(MIGRATIONS[1].id);
     }
-    await ensureColumn(
-      db,
-      '_server_sync_clock',
-      'compacted_floor',
-      'BIGINT NOT NULL DEFAULT 0',
-    );
-    await db.execute(
-      `CREATE TABLE IF NOT EXISTS _lls_crons (\n      ${expandTokens(CORE_TABLES._lls_crons.columns.trim(), spec)}\n    )${spec.tableOpts}`,
-    );
     return { applied };
   });
 }

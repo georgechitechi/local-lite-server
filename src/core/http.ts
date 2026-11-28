@@ -31,15 +31,18 @@ export function createSmtpSender(smtp: SmtpSettings) {
   };
 }
 
-/** Sends a single email via `local-lite/server`'s `createNodemailerHandler`. */
-export async function sendSmtpMail(
-  smtp: SmtpSettings,
-  msg: MailMessage,
-): Promise<void> {
-  await createSmtpSender(smtp)(msg);
-}
-
 const MAX_BODY_BYTES = 6_000_000;
+
+/** Extracts a bearer token, `x-api-key`, or optional `?token=` query parameter from a request. */
+export function extractAuthToken(request: Request, allowQuery = false): string {
+  const authHdr = request.headers.get('authorization') ?? '';
+  const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+  return (
+    bearer ||
+    request.headers.get('x-api-key')?.trim() ||
+    (allowQuery ? (new URL(request.url).searchParams.get('token')?.trim() ?? '') : '')
+  );
+}
 
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);

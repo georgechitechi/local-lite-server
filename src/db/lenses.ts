@@ -198,6 +198,37 @@ export interface LensDeltasResult {
   serverTime: number;
 }
 
+async function prepareLensQuery(opts: {
+  db: SqlExecutor;
+  schema: SchemaDictionary;
+  rules: RulesDictionary;
+  lens: LensDefinition<any>;
+  args: Record<string, unknown>;
+  auth: RuleContext;
+}) {
+  const { db, schema, rules, lens, args, auth } = opts;
+  const fields = Object.hasOwn(schema, lens.table)
+    ? schema[lens.table]
+    : undefined;
+  if (!fields) {
+    throw new ClientError(`Lens references unknown table "${lens.table}".`);
+  }
+  if (lens.authorize && !(await lens.authorize({ auth }, args))) {
+    throw new ClientError('Lens access denied.');
+  }
+  const readRule = !auth.isAdmin
+    ? (rules[lens.table] ?? rules['*'])?.read
+    : undefined;
+  const rlsSql = compileRlsSqlFilter(readRule, auth, fields, db.dialect);
+  if (rlsSql.denied) return { denied: true as const };
+
+  const lensFilter = lens.where ? await lens.where({ auth }, args) : {};
+  const lensSql = compileLensWhereSql(lensFilter, fields, db.dialect);
+  if (lensSql.empty) return { denied: true as const };
+
+  return { denied: false as const, fields, readRule, rlsSql, lensSql };
+}
+
 export async function getLensDeltas(opts: {
   db: SqlExecutor;
   schema: SchemaDictionary;
@@ -209,18 +240,7 @@ export async function getLensDeltas(opts: {
   auth: RuleContext;
   changesTable?: string;
 }): Promise<LensDeltasResult> {
-  const { db, schema, rules, lens, args, since, auth } = opts;
-  const fields = Object.hasOwn(schema, lens.table)
-    ? schema[lens.table]
-    : undefined;
-  if (!fields) {
-    throw new ClientError(`Lens references unknown table "${lens.table}".`);
-  }
-
-  if (lens.authorize && !(await lens.authorize({ auth }, args))) {
-    throw new ClientError('Lens access denied.');
-  }
-
+  const { db, lens, since, auth } = opts;
   const checkpoint =
     Number.isFinite(since) && since >= 0 ? Math.floor(since) : 0;
   const empty: LensDeltasResult = {
@@ -230,15 +250,9 @@ export async function getLensDeltas(opts: {
     serverTime: Date.now(),
   };
 
-  const readRule = !auth.isAdmin
-    ? (rules[lens.table] ?? rules['*'])?.read
-    : undefined;
-  const rlsSql = compileRlsSqlFilter(readRule, auth, fields, db.dialect);
-  if (rlsSql.denied) return empty;
-
-  const lensFilter = lens.where ? await lens.where({ auth }, args) : {};
-  const lensSql = compileLensWhereSql(lensFilter, fields, db.dialect);
-  if (lensSql.empty) return empty;
+  const prep = await prepareLensQuery(opts);
+  if (prep.denied) return empty;
+  const { fields, readRule, rlsSql, lensSql } = prep;
 
   const extraClauses = [...lensSql.clauses, ...rlsSql.clauses];
   const page = await fetchDeltaChangePage({
@@ -302,26 +316,10 @@ export async function getLensSnapshot(opts: {
   auth: RuleContext;
   clockTable?: string;
 }): Promise<LensSnapshotResult> {
-  const { db, schema, rules, lens, args, auth } = opts;
-  const fields = Object.hasOwn(schema, lens.table)
-    ? schema[lens.table]
-    : undefined;
-  if (!fields) {
-    throw new ClientError(`Lens references unknown table "${lens.table}".`);
-  }
-  if (lens.authorize && !(await lens.authorize({ auth }, args))) {
-    throw new ClientError('Lens access denied.');
-  }
-
-  const readRule = !auth.isAdmin
-    ? (rules[lens.table] ?? rules['*'])?.read
-    : undefined;
-  const rlsSql = compileRlsSqlFilter(readRule, auth, fields, db.dialect);
-  if (rlsSql.denied) return { checkpoint: 0, rows: [] };
-
-  const lensFilter = lens.where ? await lens.where({ auth }, args) : {};
-  const lensSql = compileLensWhereSql(lensFilter, fields, db.dialect);
-  if (lensSql.empty) return { checkpoint: 0, rows: [] };
+  const { db, lens, auth } = opts;
+  const prep = await prepareLensQuery(opts);
+  if (prep.denied) return { checkpoint: 0, rows: [] };
+  const { fields, readRule, rlsSql, lensSql } = prep;
 
   const q = (name: string) => quoteIdent(name, db.dialect);
   const clockTable = opts.clockTable ?? '_server_sync_clock';

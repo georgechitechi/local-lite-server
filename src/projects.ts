@@ -3,20 +3,12 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import { loadCommandsDir, watchCommandsDir } from './commands/loader.js';
 import { loadSettings, type ServerSettings } from './config.js';
-import { createClusterBroker, type ManagedBroker } from './core/broker.js';
-import { safeEqual } from './core/http.js';
-import { createDatabase, ensureDatabaseExists, type Database } from './db/client.js';
-import { loadLensesFile, resolveLensesFile } from './db/lenses.js';
-import { runMigrations } from './db/migrations.js';
-import { loadProjectionsFile, resolveProjectionsFile } from './db/projections.js';
-import { loadRulesFile, resolveRulesFile } from './db/rules.js';
-import { applySchema, loadSchemaFile, resolveSchemaFile } from './db/schema.js';
-import { createApp } from './server.js';
-import { loadCronsFile, resolveCronsFile } from './services/crons.js';
-import { loadOutboxHandlers, resolveOutboxFile } from './services/outbox.js';
-import { loadRoutesFile, resolveRoutesFile } from './services/routes.js';
+import type { ManagedBroker } from './core/broker.js';
+import { extractAuthToken, safeEqual } from './core/http.js';
+import type { Database } from './db/client.js';
+import type { createApp } from './server.js';
+import { bootProjectApp } from './start.js';
 
 export interface MountedProject {
   slug: string;
@@ -91,90 +83,8 @@ export async function mountProject(
     throw new Error(`Invalid project slug "${slug}". Use lowercase a-z, 0-9, -, _.`);
   }
   const settings = buildProjectSettings(slug, projectDir, baseEnv);
-  const schemaFile = resolveSchemaFile(settings.schemaPath, projectDir);
-  const schema = await loadSchemaFile(schemaFile);
-  const rulesFile = resolveRulesFile(settings.rulesPath, projectDir);
-  const rules = rulesFile ? await loadRulesFile(rulesFile) : {};
-  const commands = await loadCommandsDir(settings.commandsDir, projectDir);
-  const lensesFile = resolveLensesFile(undefined, projectDir);
-  const lenses = lensesFile ? await loadLensesFile(lensesFile) : new Map();
-  const projFile = resolveProjectionsFile(undefined, projectDir);
-  const projections = projFile ? await loadProjectionsFile(projFile) : new Map();
-  const routesFile = resolveRoutesFile(undefined, projectDir);
-  const customRoutes = routesFile ? await loadRoutesFile(routesFile) : undefined;
-  const cronsFile = resolveCronsFile(settings.cronsPath, projectDir);
-  const crons = cronsFile ? await loadCronsFile(cronsFile) : new Map();
-
-  const database = await createDatabase(settings);
-  const initDb = async () => {
-    await runMigrations(database.executor);
-    await applySchema(database.executor, schema);
-  };
-  try {
-    if (settings.autoMigrate) {
-      try {
-        await initDb();
-      } catch (err: any) {
-        if (
-          (err?.code === 'ER_BAD_DB_ERROR' || err?.code === '3D000') &&
-          (await ensureDatabaseExists(settings))
-        ) {
-          await initDb();
-        } else {
-          throw err;
-        }
-      }
-    }
-  } catch (err) {
-    await database.close().catch(() => {});
-    throw err;
-  }
-
-  const broker = await createClusterBroker(settings, database.executor);
-  const app = createApp(
-    settings,
-    database.executor,
-    schema,
-    commands,
-    rules,
-    broker,
-    customRoutes,
-    lenses,
-    projections,
-    crons,
-  );
-
-  const outboxFile = resolveOutboxFile(undefined, projectDir);
-  const outboxHandlers = outboxFile ? await loadOutboxHandlers(outboxFile) : {};
-  const { createOutboxWorker } = await import('./services/outbox.js');
-  const outboxWorker = createOutboxWorker({
-    db: database.executor,
-    handlers: outboxHandlers,
-    onError: (err, rec) =>
-      console.error(`[local-lite-server:${slug}] outbox "${rec.topic}" failed:`, err),
-  });
-  const stopOutbox = outboxWorker.start();
-  const stopCrons = app.cronWorker.start();
-  const stopWatch =
-    process.env.NODE_ENV === 'production'
-      ? () => {}
-      : watchCommandsDir(settings.commandsDir, commands, projectDir);
-
-  return {
-    slug,
-    dir: projectDir,
-    settings,
-    database,
-    broker,
-    app,
-    stop: async () => {
-      stopOutbox();
-      stopCrons();
-      stopWatch();
-      await broker.close().catch(() => {});
-      await database.close().catch(() => {});
-    },
-  };
+  const booted = await bootProjectApp(settings, projectDir, slug);
+  return { slug, dir: projectDir, ...booted };
 }
 
 /** Scaffolds a starter project folder under `projectsDir/<slug>/`. */
@@ -238,13 +148,7 @@ export function createMultiProjectHost(opts: {
   const baseEnv = opts.baseEnv ?? process.env;
 
   const isHostAdmin = (request: Request) => {
-    const authHdr = request.headers.get('authorization') ?? '';
-    const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
-    const token =
-      bearer ||
-      request.headers.get('x-api-key')?.trim() ||
-      new URL(request.url).searchParams.get('token')?.trim() ||
-      '';
+    const token = extractAuthToken(request, true);
     return Boolean(token && safeEqual(token, opts.adminApiKey));
   };
 

@@ -4,7 +4,7 @@ import { verifyOAuthToken } from '../auth/oauth.js';
 import { clientIp } from '../auth/rateLimit.js';
 import { CommandError, type CommandAuth } from '../commands/index.js';
 import type { ServerSettings } from '../config.js';
-import { safeEqual } from '../core/http.js';
+import { extractAuthToken, safeEqual } from '../core/http.js';
 import { ClientError, ForbiddenError } from '../db/tableStorage.js';
 
 export type ResolvedAuth = CommandAuth;
@@ -17,13 +17,6 @@ export function createAuthContext(deps: {
 }) {
   const { settings, apiKeys, auth, authLimiter } = deps;
 
-  const bearer = (request: Request): string => {
-    const header = request.headers.get('authorization') ?? '';
-    return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  };
-  const apiKeyHeader = (request: Request): string =>
-    request.headers.get('x-api-key')?.trim() ?? '';
-
   const unauthorized = () =>
     Response.json({ error: 'Unauthorized' }, { status: 401 });
   const forbidden = (msg = 'Forbidden') =>
@@ -33,12 +26,7 @@ export function createAuthContext(deps: {
     request: Request,
     allowQuery = false,
   ): Promise<ResolvedAuth | null> => {
-    const token =
-      bearer(request) ||
-      apiKeyHeader(request) ||
-      (allowQuery
-        ? (new URL(request.url).searchParams.get('token') ?? '')
-        : '');
+    const token = extractAuthToken(request, allowQuery);
     if (!token) return null;
 
     if (safeEqual(token, settings.apiKey)) {

@@ -437,7 +437,8 @@ body {
   margin: 2px;
 }
 
-.pill.ok {
+.pill.ok,
+.pill.pill-ok {
   border-color: rgba(52, 211, 153, 0.45);
   color: var(--ok);
 }
@@ -447,9 +448,14 @@ body {
   color: var(--warn);
 }
 
-.pill.bad {
+.pill.bad,
+.pill.pill-err {
   border-color: rgba(248, 113, 113, 0.45);
   color: var(--bad);
+}
+
+.pill.pill-muted {
+  color: var(--muted);
 }
 
 .code {

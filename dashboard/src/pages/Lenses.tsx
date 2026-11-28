@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Radio, RefreshCw, Camera } from 'lucide-react';
-import { apiFetch, type StatsPayload } from '../api';
+import { apiFetch, getActiveProject, type StatsPayload } from '../api';
 
 export function Lenses({
   stats,
@@ -39,7 +39,9 @@ export function Lenses({
       setSseActive(false);
       return;
     }
-    const es = new EventSource(`/sync/events?token=${encodeURIComponent(token.trim())}`);
+    const proj = getActiveProject();
+    const qs = `token=${encodeURIComponent(token.trim())}${proj ? `&project=${encodeURIComponent(proj)}` : ''}`;
+    const es = new EventSource(`/sync/events?${qs}`);
     sseRef.current = es;
     setSseActive(true);
     setSseLog('Listening on /sync/events...');
@@ -86,9 +88,9 @@ export function Lenses({
     }
     if (!lens) return;
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(
-      `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token.trim())}`,
-    );
+    const proj = getActiveProject();
+    const qs = `token=${encodeURIComponent(token.trim())}${proj ? `&project=${encodeURIComponent(proj)}` : ''}`;
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws?${qs}`);
     wsRef.current = ws;
     setWsConnected(true);
     setOutput('Connecting to /ws...');

@@ -13,7 +13,7 @@ import {
   setRowDeleted,
   upsertTableRow,
 } from '../../core/changes.js';
-import { safeEqual } from '../../core/http.js';
+import { extractAuthToken, safeEqual } from '../../core/http.js';
 import { clampLimit } from '../../core/sql.js';
 import type { LensRegistry } from '../../db/lenses.js';
 import type { ProjectionRegistry } from '../../db/projections.js';
@@ -407,11 +407,7 @@ export function dashboardRoutes(deps: {
     '/api/keys/verify': {
       POST: async ({ request }: { request: Request }) => {
         const body = (await request.json().catch(() => ({}))) as { apiKey?: string };
-        const authHdr = request.headers.get('authorization') ?? '';
-        const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
-        const candidate = String(
-          body.apiKey ?? request.headers.get('x-api-key') ?? bearer,
-        ).trim();
+        const candidate = String(body.apiKey ?? extractAuthToken(request)).trim();
         if (!candidate) {
           return Response.json({ valid: false, error: 'apiKey is required.' }, { status: 400 });
         }
