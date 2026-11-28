@@ -1,7 +1,43 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { ServerSettings } from '../config.js';
+import { createNodemailerHandler } from 'local-lite/server';
+import type { ServerSettings, SmtpSettings } from '../config.js';
+
+export interface MailMessage {
+  to: string | string[];
+  subject: string;
+  text?: string;
+  html?: string;
+  attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+}
+
+export function smtpTransportConfig(smtp: SmtpSettings) {
+  return {
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+  };
+}
+
+/** Creates a cached Nodemailer dispatcher backed by `local-lite/server`'s `createNodemailerHandler`. */
+export function createSmtpSender(smtp: SmtpSettings) {
+  const dispatch = createNodemailerHandler(smtpTransportConfig(smtp), {
+    defaultFrom: smtp.from,
+  });
+  return async (msg: MailMessage): Promise<void> => {
+    await dispatch(msg as any, {} as any, {} as any);
+  };
+}
+
+/** Sends a single email via `local-lite/server`'s `createNodemailerHandler`. */
+export async function sendSmtpMail(
+  smtp: SmtpSettings,
+  msg: MailMessage,
+): Promise<void> {
+  await createSmtpSender(smtp)(msg);
+}
 
 const MAX_BODY_BYTES = 6_000_000;
 

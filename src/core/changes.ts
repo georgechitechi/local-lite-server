@@ -194,16 +194,19 @@ export async function compactChangeLog(
   opts: {
     retentionDays?: number;
     cutoffTimestamp?: number;
+    tombstoneTables?: string[];
+    tombstoneRetentionDays?: number;
     changesTable?: string;
     clockTable?: string;
   } = {},
-): Promise<{ deleted: number; compactedFloor: number }> {
+): Promise<{ deleted: number; compactedFloor: number; tombstonesPurged?: number }> {
   const changesTable = opts.changesTable ?? '_server_changes';
   const clockTable = opts.clockTable ?? '_server_sync_clock';
   const days = Math.max(1, opts.retentionDays ?? 30);
   const cutoff =
     opts.cutoffTimestamp ?? Date.now() - days * 86_400_000;
   const q = (n: string) => quoteIdent(n, db.dialect);
+  const deletedVal = db.dialect === 'postgres' ? 'TRUE' : '1';
 
   return db.withTransaction(async (tx) => {
     const rows = await tx.query<{
@@ -215,22 +218,41 @@ export async function compactChangeLog(
     const currentCheckpoint = Number(rows[0]?.checkpoint ?? 0);
     const prevFloor = Number(rows[0]?.compacted_floor ?? 0);
     const safeCutoff = Math.min(cutoff, currentCheckpoint);
-    if (safeCutoff <= prevFloor) {
-      return { deleted: 0, compactedFloor: prevFloor };
+    let deleted = 0;
+    let compactedFloor = prevFloor;
+    if (safeCutoff > prevFloor) {
+      const res = await tx.execute(
+        `DELETE FROM ${q(changesTable)} WHERE ${q('timestamp')} <= ?`,
+        [safeCutoff],
+      );
+      await tx.execute(
+        `UPDATE ${q(clockTable)} SET compacted_floor = ? WHERE id = 1`,
+        [safeCutoff],
+      );
+      deleted = Number(res.affectedRows ?? 0);
+      compactedFloor = safeCutoff;
     }
 
-    const res = await tx.execute(
-      `DELETE FROM ${q(changesTable)} WHERE ${q('timestamp')} <= ?`,
-      [safeCutoff],
-    );
-    await tx.execute(
-      `UPDATE ${q(clockTable)} SET compacted_floor = ? WHERE id = 1`,
-      [safeCutoff],
-    );
-    return {
-      deleted: Number(res.affectedRows ?? 0),
-      compactedFloor: safeCutoff,
-    };
+    let tombstonesPurged = 0;
+    if (opts.tombstoneTables?.length && compactedFloor > 0) {
+      const tombCutoff = Math.min(
+        compactedFloor,
+        opts.tombstoneRetentionDays != null
+          ? Date.now() - Math.max(1, opts.tombstoneRetentionDays) * 86_400_000
+          : compactedFloor,
+      );
+      for (const table of opts.tombstoneTables) {
+        const res = await tx.execute(
+          `DELETE FROM ${q(table)} WHERE ${q('deleted')} = ${deletedVal} AND ${q('updated_at')} <= ?`,
+          [tombCutoff],
+        );
+        tombstonesPurged += Number(res.affectedRows ?? 0);
+      }
+    }
+
+    return opts.tombstoneTables?.length
+      ? { deleted, compactedFloor, tombstonesPurged }
+      : { deleted, compactedFloor };
   });
 }
 

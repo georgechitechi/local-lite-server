@@ -6,23 +6,8 @@ import {
   type ServerAuthUserRecord,
   type SqlExecutor,
 } from 'local-lite/server';
-import type { ServerSettings, SmtpSettings } from '../config.js';
-
-async function sendSmtpMail(
-  smtp: SmtpSettings,
-  to: string,
-  subject: string,
-  text: string,
-): Promise<void> {
-  const nodemailer: any = await import('nodemailer');
-  const transport = (nodemailer.default ?? nodemailer).createTransport({
-    host: smtp.host,
-    port: smtp.port,
-    secure: smtp.secure,
-    auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
-  });
-  await transport.sendMail({ from: smtp.from, to, subject, text });
-}
+import type { ServerSettings } from '../config.js';
+import { createSmtpSender } from '../core/http.js';
 
 const num = (v: unknown) => (v == null ? null : Number(v));
 
@@ -176,18 +161,18 @@ export function createAuthService(
   }
 
   const secret = s.appSecret;
+  const smtpSender = s.smtp ? createSmtpSender(s.smtp) : null;
   const handler = createAuthEndpoint({
     storage,
     secret,
     sendResetOtpEmail: async ({ to, otp, expiresMinutes }) => {
-      if (!s.smtp)
+      if (!smtpSender)
         throw new Error('SMTP is not configured (set SMTP_HOST etc.).');
-      await sendSmtpMail(
-        s.smtp,
+      await smtpSender({
         to,
-        `${s.appName} password reset code`,
-        `Your verification code is: ${otp}\n\nIt expires in ${expiresMinutes} minutes.\nIf you did not request this, ignore this email.`,
-      );
+        subject: `${s.appName} password reset code`,
+        text: `Your verification code is: ${otp}\n\nIt expires in ${expiresMinutes} minutes.\nIf you did not request this, ignore this email.`,
+      });
     },
   });
   const verifyUser = async (token: string) => {

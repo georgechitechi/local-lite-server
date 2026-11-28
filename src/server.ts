@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import {
+  createEmailEndpoint,
   createServer,
   createSyncEventBroker,
   type SqlExecutor,
@@ -13,7 +15,13 @@ import {
   type CommandRegistry,
 } from './commands/index.js';
 import type { ServerSettings } from './config.js';
-import { corsHeaders, createHttpServer } from './core/http.js';
+import {
+  corsHeaders,
+  createHttpServer,
+  createSmtpSender,
+  smtpTransportConfig,
+  type MailMessage,
+} from './core/http.js';
 import type { LensRegistry } from './db/lenses.js';
 import type { ProjectionRegistry } from './db/projections.js';
 import type { RulesDictionary } from './db/rules.js';
@@ -57,12 +65,47 @@ export function createApp(
     broker,
     projections,
   });
+  const smtpSender = settings.smtp ? createSmtpSender(settings.smtp) : null;
+  const emailEndpoint = settings.smtp
+    ? createEmailEndpoint({
+        transport: smtpTransportConfig(settings.smtp),
+        defaultFrom: settings.smtp.from,
+      })
+    : null;
+  const sendMail = async (msg: MailMessage) => {
+    if (!smtpSender) {
+      throw new Error('SMTP is not configured (set SMTP_HOST etc.).');
+    }
+    await smtpSender(msg);
+  };
+  const syncWrite = async (
+    tableName: string,
+    rowId: string,
+    payload: Record<string, unknown>,
+  ) => {
+    await storage.applyOperations(
+      [{ id: crypto.randomUUID(), tableName, rowId, operation: 'UPDATE', payload }],
+      undefined,
+      { isAdmin: true },
+    );
+  };
+  const syncDelete = async (tableName: string, rowId: string) => {
+    await storage.applyOperations(
+      [{ id: crypto.randomUUID(), tableName, rowId, operation: 'DELETE', payload: {} }],
+      undefined,
+      { isAdmin: true },
+    );
+  };
+
   const cronWorker = createCronWorker({
     db: executor,
     registry: crons,
     cmdRuntime,
     schema,
     broker,
+    sendMail,
+    syncWrite,
+    syncDelete,
     onError: (err, name) =>
       console.error(`[local-lite-server] cron "${name}" failed:`, err),
   });
@@ -83,6 +126,9 @@ export function createApp(
           broker,
           resolveAuth: (req, allowQuery) =>
             authCtx.resolveAuth(req, allowQuery),
+          sendMail,
+          syncWrite,
+          syncDelete,
         })
       : (customRoutesInput ?? {});
 
@@ -161,6 +207,20 @@ export function createApp(
       '/auth/*': {
         POST: async ({ request }) =>
           (await authCtx.rateLimited(request)) ?? auth.handler(request),
+      },
+      '/email': {
+        POST: async (ctx) => {
+          if (!(await authCtx.resolveAuth(ctx.request))) {
+            return authCtx.unauthorized();
+          }
+          if (!emailEndpoint?.POST) {
+            return Response.json(
+              { error: 'SMTP is not configured (set SMTP_HOST etc.).' },
+              { status: 503 },
+            );
+          }
+          return emailEndpoint.POST(ctx);
+        },
       },
       ...syncRoutes({
         authCtx,

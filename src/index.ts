@@ -54,6 +54,7 @@ export {
 } from './db/tableStorage.js';
 export { createApp, createHttpServer } from './server.js';
 export { loadRoutesFile, resolveRoutesFile } from './services/routes.js';
+export type { MailMessage } from './core/http.js';
 export type {
   CustomRoutesContext,
   CustomRoutesFactory,

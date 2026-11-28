@@ -1,5 +1,6 @@
 import type { SqlExecutor, SyncEventBroker } from 'local-lite/server';
 import type { CommandRuntime } from '../commands/index.js';
+import type { MailMessage } from '../core/http.js';
 import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 import type { SchemaDictionary } from '../db/schema.js';
 
@@ -8,6 +9,13 @@ export interface CronContext {
   cmdRuntime: CommandRuntime;
   schema: SchemaDictionary;
   broker: SyncEventBroker;
+  sendMail?: (msg: MailMessage) => Promise<void>;
+  syncWrite?: (
+    table: string,
+    rowId: string,
+    data: Record<string, unknown>,
+  ) => Promise<void>;
+  syncDelete?: (table: string, rowId: string) => Promise<void>;
 }
 
 export interface CronDef {
@@ -161,6 +169,13 @@ export interface CronWorkerOptions {
   cmdRuntime: CommandRuntime;
   schema: SchemaDictionary;
   broker: SyncEventBroker;
+  sendMail?: (msg: MailMessage) => Promise<void>;
+  syncWrite?: (
+    table: string,
+    rowId: string,
+    data: Record<string, unknown>,
+  ) => Promise<void>;
+  syncDelete?: (table: string, rowId: string) => Promise<void>;
   pollIntervalMs?: number;
   onError?: (err: unknown, name: string) => void;
 }
@@ -194,6 +209,9 @@ export function createCronWorker(opts: CronWorkerOptions): CronWorker {
     cmdRuntime,
     schema,
     broker,
+    sendMail,
+    syncWrite,
+    syncDelete,
     pollIntervalMs = 15_000,
     onError,
   } = opts;
@@ -235,7 +253,7 @@ export function createCronWorker(opts: CronWorkerOptions): CronWorker {
     let status: 'ok' | 'error' = 'ok';
     let errMsg: string | null = null;
     try {
-      await def.handler({ db, cmdRuntime, schema, broker });
+      await def.handler({ db, cmdRuntime, schema, broker, sendMail, syncWrite, syncDelete });
     } catch (err) {
       status = 'error';
       errMsg = err instanceof Error ? err.message : String(err);

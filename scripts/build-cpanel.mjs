@@ -71,6 +71,12 @@ await bundleUserFile(['src/lenses.ts', 'lenses.ts'], 'lenses.mjs');
 await bundleUserFile(['src/projections.ts', 'projections.ts'], 'projections.mjs');
 await bundleUserFile(['src/outbox.ts', 'outbox.ts'], 'outbox.mjs');
 await bundleUserFile(['src/routes.ts', 'routes.ts'], 'routes.mjs');
+await bundleUserFile(['src/crons.ts', 'crons.ts'], 'crons.mjs');
+
+const publicDir = path.resolve(cwd, 'public');
+if (fs.existsSync(publicDir) && fs.statSync(publicDir).isDirectory()) {
+  fs.cpSync(publicDir, path.join(outDir, 'public'), { recursive: true });
+}
 
 const cmdsDir = ['commands', 'src/commands']
   .map((d) => path.resolve(cwd, d))

@@ -13,6 +13,7 @@ import {
   setRowDeleted,
   upsertTableRow,
 } from '../../core/changes.js';
+import { safeEqual } from '../../core/http.js';
 import { clampLimit } from '../../core/sql.js';
 import type { LensRegistry } from '../../db/lenses.js';
 import type { ProjectionRegistry } from '../../db/projections.js';
@@ -331,9 +332,21 @@ export function dashboardRoutes(deps: {
       POST: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
-        const body = (await request.json().catch(() => ({}))) as { retentionDays?: number };
+        const body = (await request.json().catch(() => ({}))) as {
+          retentionDays?: number;
+          cutoffTimestamp?: number;
+          purgeTombstones?: boolean;
+          tombstoneRetentionDays?: number;
+        };
         const res = await compactChangeLog(db, {
           retentionDays: Number(body.retentionDays ?? 30),
+          cutoffTimestamp:
+            body.cutoffTimestamp != null ? Number(body.cutoffTimestamp) : undefined,
+          tombstoneTables: body.purgeTombstones ? Object.keys(schema) : undefined,
+          tombstoneRetentionDays:
+            body.tombstoneRetentionDays != null
+              ? Number(body.tombstoneRetentionDays)
+              : undefined,
         });
         statsCache = null;
         return Response.json({ success: true, ...res });
@@ -389,6 +402,32 @@ export function dashboardRoutes(deps: {
           return Response.json({ success: true });
         }
         return Response.json({ error: 'Unsupported action.' }, { status: 400 });
+      },
+    },
+    '/api/keys/verify': {
+      POST: async ({ request }: { request: Request }) => {
+        const body = (await request.json().catch(() => ({}))) as { apiKey?: string };
+        const authHdr = request.headers.get('authorization') ?? '';
+        const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+        const candidate = String(
+          body.apiKey ?? request.headers.get('x-api-key') ?? bearer,
+        ).trim();
+        if (!candidate) {
+          return Response.json({ valid: false, error: 'apiKey is required.' }, { status: 400 });
+        }
+        if (safeEqual(candidate, settings.apiKey)) {
+          return Response.json({ valid: true, isAdmin: true, role: 'admin' });
+        }
+        const verified = await apiKeys.verifyKey(candidate);
+        if (!verified) {
+          return Response.json({ valid: false }, { status: 401 });
+        }
+        return Response.json({
+          valid: true,
+          isAdmin: verified.isAdmin,
+          role: verified.isAdmin ? 'admin' : 'user',
+          userId: verified.userId ?? null,
+        });
       },
     },
     '/api/keys/:id/revoke': {

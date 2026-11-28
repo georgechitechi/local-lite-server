@@ -320,4 +320,136 @@ describe('Battle Tests: Security, Limits, Framing & Concurrency', () => {
       await db.close();
     }
   });
+
+  it('verifies API keys via /api/keys/verify, supports syncWrite/syncDelete on routes & crons, and purges tombstones on compact', async () => {
+    const sqliteSettings = loadSettings({
+      DB_DIALECT: 'sqlite',
+      DB_PATH: ':memory:',
+      SERVER_API_KEY: 'admin-key',
+      APP_SECRET: 's'.repeat(32),
+    });
+    const db = await createDatabase(sqliteSettings);
+    try {
+      await runMigrations(db.executor);
+      await db.executor.execute(
+        'CREATE TABLE IF NOT EXISTS "items" ("id" VARCHAR(128) PRIMARY KEY, "name" TEXT, "updated_at" BIGINT NOT NULL, "deleted" INTEGER NOT NULL DEFAULT 0)',
+      );
+
+      const crons = defineCrons({
+        cronWrite: {
+          intervalMs: 60_000,
+          handler: async (ctx) => {
+            await ctx.syncWrite?.('items', 'from-cron', { name: 'Cron Item' });
+          },
+        },
+      });
+      const app = createApp(
+        sqliteSettings,
+        db.executor,
+        schema,
+        new Map(),
+        {},
+        undefined,
+        (ctx) => ({
+          '/custom-sync': {
+            POST: async () => {
+              await ctx.syncWrite('items', 'from-route', { name: 'Route Item' });
+              await ctx.syncWrite('items', 'old-deleted', { name: 'Gone' });
+              await ctx.syncDelete('items', 'old-deleted');
+              return Response.json({ ok: true });
+            },
+          },
+        }),
+        new Map(),
+        new Map(),
+        crons,
+      );
+
+      // 1. /api/keys/verify
+      const emptyVerify = await app.fetch(
+        new Request('http://localhost/api/keys/verify', { method: 'POST', body: '{}' }),
+      );
+      expect(emptyVerify.status).toBe(400);
+
+      const masterVerify = await app.fetch(
+        new Request('http://localhost/api/keys/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey: 'admin-key' }),
+        }),
+      );
+      expect(masterVerify.status).toBe(200);
+      expect(await masterVerify.json()).toMatchObject({ valid: true, isAdmin: true });
+
+      const createKeyRes = await app.fetch(
+        new Request('http://localhost/api/keys', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer admin-key', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Worker', role: 'user' }),
+        }),
+      );
+      const created = (await createKeyRes.json()) as {
+        key: string;
+        record: { id: string };
+      };
+      const userVerify = await app.fetch(
+        new Request('http://localhost/api/keys/verify', {
+          method: 'POST',
+          headers: { 'x-api-key': created.key },
+        }),
+      );
+      expect(userVerify.status).toBe(200);
+      expect(await userVerify.json()).toMatchObject({ valid: true, isAdmin: false });
+
+      await app.fetch(
+        new Request(`http://localhost/api/keys/${created.record.id}/revoke`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer admin-key' },
+        }),
+      );
+      const revokedVerify = await app.fetch(
+        new Request('http://localhost/api/keys/verify', {
+          method: 'POST',
+          headers: { 'x-api-key': created.key },
+        }),
+      );
+      expect(revokedVerify.status).toBe(401);
+
+      // 2. syncWrite/syncDelete on custom route & cron
+      const routeRes = await app.fetch(new Request('http://localhost/custom-sync', { method: 'POST' }));
+      expect(routeRes.status).toBe(200);
+      await app.cronWorker.runNow('cronWrite');
+
+      const activeRows = await db.executor.query<{ id: string }>('SELECT id FROM items WHERE deleted = 0');
+      expect(activeRows.map((r) => r.id).sort()).toEqual(['from-cron', 'from-route']);
+
+      // 3. compactChangeLog with purgeTombstones
+      const compactRes = await app.fetch(
+        new Request('http://localhost/api/changes/compact', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer admin-key', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cutoffTimestamp: Date.now() + 10_000, purgeTombstones: true }),
+        }),
+      );
+      expect(compactRes.status).toBe(200);
+      const compactJson = (await compactRes.json()) as any;
+      expect(compactJson.tombstonesPurged).toBe(1);
+      // 4. /email endpoint requires auth and returns 503 when SMTP is unconfigured
+      const unauthEmail = await app.fetch(
+        new Request('http://localhost/email', { method: 'POST', body: '{}' }),
+      );
+      expect(unauthEmail.status).toBe(401);
+
+      const noSmtpEmail = await app.fetch(
+        new Request('http://localhost/email', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer admin-key', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: 'a@b.com', subject: 'Hi', text: 'Test' }),
+        }),
+      );
+      expect(noSmtpEmail.status).toBe(503);
+    } finally {
+      await db.close();
+    }
+  });
 });

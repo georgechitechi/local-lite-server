@@ -1,7 +1,8 @@
 import type { SqlExecutor, SyncEventBroker } from 'local-lite/server';
-import type { ServerSettings } from '../config.js';
-import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 import type { CommandAuth } from '../commands/index.js';
+import type { ServerSettings } from '../config.js';
+import type { MailMessage } from '../core/http.js';
+import { loadModuleObject, resolveProjectFile } from '../core/resolve.js';
 import type { SchemaDictionary } from '../db/schema.js';
 
 export interface CustomRoutesContext {
@@ -13,6 +14,13 @@ export interface CustomRoutesContext {
     request: Request,
     allowQuery?: boolean,
   ) => Promise<CommandAuth | null>;
+  sendMail: (msg: MailMessage) => Promise<void>;
+  syncWrite: (
+    table: string,
+    rowId: string,
+    data: Record<string, unknown>,
+  ) => Promise<void>;
+  syncDelete: (table: string, rowId: string) => Promise<void>;
 }
 
 export type CustomRoutesMap = Record<
