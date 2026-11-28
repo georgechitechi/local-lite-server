@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +13,12 @@ import { loadSchema, migrate, start } from './start.js';
 import { loadCommandsDir } from './commands/index.js';
 import { loadLensesFile, resolveLensesFile } from './db/lenses.js';
 import { writeClientCode } from './services/codegen.js';
+import {
+  buildTemplateVars,
+  collectFiles,
+  renderTemplate,
+  runUpgrade,
+} from './upgrade.js';
 
 if (fs.existsSync('.env')) {
   (process as { loadEnvFile?: (p?: string) => void }).loadEnvFile?.('.env');
@@ -49,32 +54,13 @@ function resolveInitDir(
   return { cwd: path.join(here, name), relLabel: name };
 }
 
-function collectTemplates(dir: string, root = dir): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...collectTemplates(abs, root));
-    else out.push(path.relative(root, abs));
-  }
-  return out;
-}
-
 function runInit(targetDir: string | undefined, force: boolean) {
   const { cwd, relLabel } = resolveInitDir(targetDir, force);
   fs.mkdirSync(cwd, { recursive: true });
   const tplRoot = path.resolve(import.meta.dirname, '../templates');
-  const vars: Record<string, string> = {
-    PKG_NAME:
-      path
-        .basename(cwd)
-        .toLowerCase()
-        .replace(/[^a-z0-9-_]/g, '-') || 'my-local-lite-server',
-    VERSION: readPackageVersion(),
-    API_KEY: crypto.randomBytes(24).toString('hex'),
-    APP_SECRET: crypto.randomBytes(32).toString('hex'),
-  };
+  const vars = buildTemplateVars(cwd, readPackageVersion());
 
-  for (const rel of collectTemplates(tplRoot)) {
+  for (const rel of collectFiles(tplRoot)) {
     const outRel = rel === 'gitignore' ? '.gitignore' : rel;
     const dest = path.join(cwd, outRel);
     if (fs.existsSync(dest) && !force) {
@@ -83,9 +69,7 @@ function runInit(targetDir: string | undefined, force: boolean) {
       );
       continue;
     }
-    let content = fs.readFileSync(path.join(tplRoot, rel), 'utf8');
-    for (const [k, v] of Object.entries(vars))
-      content = content.replaceAll(`{{${k}}}`, v);
+    const content = renderTemplate(path.join(tplRoot, rel), vars);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, content);
     console.log(`write ${relLabel ? path.join(relLabel, outRel) : outRel}`);
@@ -111,6 +95,7 @@ const ACTIONS: CliAction[] = [
   { cmd: 'migrate', label: 'migrate', desc: 'Apply pending database migrations' },
   { cmd: 'migrate', sub: 'status', label: 'migrate status', desc: 'Check core & schema migration status' },
   { cmd: 'codegen', label: 'codegen', desc: 'Generate typed client SDK' },
+  { cmd: 'upgrade', label: 'upgrade', desc: 'Upgrade package, pull new templates & check health' },
   { cmd: 'install-skills', label: 'install-skills', desc: 'Install agent skills into .agents/skills' },
   { cmd: 'build:cpanel', label: 'build:cpanel', desc: 'Build standalone cPanel bundle' },
 ];
@@ -121,7 +106,7 @@ async function selectAction(): Promise<CliAction | null> {
 
   console.log(`\nLocal Lite Server v${readPackageVersion()}`);
   console.log(`Directory: ${process.cwd()}${hasEnv ? '' : ' (no .env found)'}`);
-  console.log('Select an action (↑/↓ + Enter, 1-7, or q to quit):\n');
+  console.log(`Select an action (↑/↓ + Enter, 1-${ACTIONS.length}, or q to quit):\n`);
 
   const render = (first: boolean) => {
     if (!first) {
@@ -260,7 +245,7 @@ async function dispatch(cmd: string, sub?: string, interactive = false) {
         ? path.resolve(process.cwd(), process.argv[dirIdx + 1])
         : path.join(isGlobal ? os.homedir() : process.cwd(), '.agents', 'skills');
     const srcRoot = path.resolve(import.meta.dirname, '../skills');
-    for (const rel of collectTemplates(srcRoot)) {
+    for (const rel of collectFiles(srcRoot)) {
       const dest = path.join(targetBase, rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.copyFileSync(path.join(srcRoot, rel), dest);
@@ -281,13 +266,41 @@ async function dispatch(cmd: string, sub?: string, interactive = false) {
       { stdio: 'inherit', cwd: process.cwd() },
     );
     process.exit(res.status ?? 1);
+  } else if (cmd === 'upgrade') {
+    const result = await runUpgrade({
+      version: readPackageVersion(),
+      install: !process.argv.includes('--no-install'),
+    });
+    if (result.issues.length > 0) process.exit(1);
   } else if (cmd === '-v' || cmd === '--version') {
     console.log(readPackageVersion());
   } else {
+    const isHelp = cmd === '-h' || cmd === '--help' || cmd === 'help';
+    const bold = (s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[1m${s}\x1b[0m` : s);
+    const cyan = (s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[36m${s}\x1b[0m` : s);
     console.log(
-      'Usage: local-lite-server <init [dir] [--force] | start | migrate [status|diff] | codegen [--out file] | build:cpanel [outDir] | install-skills [--dir path] [--global] | --version>',
+      [
+        `${bold(`Local Lite Server v${readPackageVersion()}`)}`,
+        '',
+        `${bold('Usage:')}`,
+        '  npx local-lite-server [command] [options]',
+        '  (Run with no arguments for interactive menu)',
+        '',
+        `${bold('Commands:')}`,
+        `  ${cyan('init [dir] [--force]'.padEnd(36))} Scaffold a new project`,
+        `  ${cyan('start'.padEnd(36))} Start the server & dashboard`,
+        `  ${cyan('upgrade [--no-install]'.padEnd(36))} Upgrade package, pull infra updates & check health`,
+        `  ${cyan('migrate [status|diff]'.padEnd(36))} Apply or inspect database migrations`,
+        `  ${cyan('codegen [--out file]'.padEnd(36))} Generate typed client SDK`,
+        `  ${cyan('install-skills [--dir p] [--global]'.padEnd(36))} Install agent skills`,
+        `  ${cyan('build:cpanel [outDir]'.padEnd(36))} Build standalone cPanel bundle`,
+        '',
+        `${bold('Options:')}`,
+        `  ${cyan('-v, --version'.padEnd(36))} Print version`,
+        `  ${cyan('-h, --help'.padEnd(36))} Show this help message`,
+      ].join('\n'),
     );
-    process.exit(cmd === '-h' || cmd === '--help' || cmd === 'help' ? 0 : 1);
+    process.exit(isHelp ? 0 : 1);
   }
 }
 
