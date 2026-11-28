@@ -1,5 +1,5 @@
 import { quoteIdent, type SqlExecutor } from 'local-lite/server';
-import { isSqlite } from '../db/client.js';
+import { getDialectSpec } from '../db/dialects/index.js';
 
 /** Idempotently adds a column to a table across MySQL, Postgres, and SQLite. */
 export async function ensureColumn(
@@ -36,7 +36,7 @@ export async function ensureIndex(
 ): Promise<void> {
   const q = (n: string) => quoteIdent(n, db.dialect);
   const colsSql = columns.map((c) => q(c)).join(', ');
-  if (db.dialect === 'postgres' || isSqlite(db)) {
+  if (getDialectSpec(db).ifNotExistsIndex) {
     await db.execute(
       `CREATE INDEX IF NOT EXISTS ${q(indexName)} ON ${q(table)} (${colsSql})`,
     );

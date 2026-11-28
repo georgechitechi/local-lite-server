@@ -1,5 +1,9 @@
 import { loadSettings, type ServerSettings } from './config.js';
-import { createDatabase, pgClientConfig, type Database } from './db/client.js';
+import {
+  createDatabase,
+  ensureDatabaseExists,
+  type Database,
+} from './db/client.js';
 import { runMigrations } from './db/migrations.js';
 import {
   applySchema,
@@ -34,39 +38,7 @@ import { createClusterBroker } from './core/broker.js';
 import { createApp, createHttpServer } from './server.js';
 
 async function tryCreateDatabase(s: ServerSettings): Promise<boolean> {
-  if (s.dialect === 'sqlite') return true;
-  try {
-    if (s.dialect === 'postgres') {
-      const pg = (await import('pg')).default;
-      const client = new pg.Client(pgClientConfig(s, 'postgres'));
-      await client.connect();
-      try {
-        await client.query(
-          `CREATE DATABASE "${s.db.database.replace(/"/g, '')}"`,
-        );
-      } finally {
-        await client.end();
-      }
-      return true;
-    }
-    const mysql = (await import('mysql2/promise')).default;
-    const conn = await mysql.createConnection({
-      host: s.db.host,
-      port: s.db.port,
-      user: s.db.user,
-      password: s.db.password,
-    });
-    try {
-      await conn.query(
-        `CREATE DATABASE IF NOT EXISTS \`${s.db.database.replace(/`/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
-      );
-    } finally {
-      await conn.end();
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  return ensureDatabaseExists(s);
 }
 
 function friendlyDbError(err: unknown, s: ServerSettings): unknown {

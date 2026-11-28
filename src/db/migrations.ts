@@ -1,8 +1,6 @@
-import type { SqlDialect, SqlExecutor } from 'local-lite/server';
+import type { SqlExecutor } from 'local-lite/server';
 import { ensureColumn } from '../core/sql.js';
-import { isSqlite } from './client.js';
-
-const MYSQL_OPTS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
+import { getDialectSpec, type DialectSpec } from './dialects/index.js';
 
 interface TableDef {
   columns: string;
@@ -113,60 +111,33 @@ const CORE_TABLES: Record<string, TableDef> = {
   },
 };
 
-function expandTokens(sql: string, dialect: SqlDialect, sqlite = false): string {
-  const pg = dialect === 'postgres';
+function expandTokens(sql: string, spec: DialectSpec): string {
   return sql
-    .replaceAll(
-      '{AUTO_ID}',
-      sqlite
-        ? 'INTEGER PRIMARY KEY AUTOINCREMENT'
-        : pg
-          ? 'BIGSERIAL PRIMARY KEY'
-          : 'BIGINT AUTO_INCREMENT PRIMARY KEY',
-    )
-    .replaceAll('{LONGTEXT}', pg || sqlite ? 'TEXT' : 'LONGTEXT')
-    .replaceAll(
-      '{BOOL_FALSE}',
-      sqlite
-        ? 'INTEGER NOT NULL DEFAULT 0'
-        : pg
-          ? 'BOOLEAN NOT NULL DEFAULT FALSE'
-          : 'TINYINT(1) NOT NULL DEFAULT 0',
-    )
-    .replaceAll(
-      '{BOOL_TRUE}',
-      sqlite
-        ? 'INTEGER NOT NULL DEFAULT 1'
-        : pg
-          ? 'BOOLEAN NOT NULL DEFAULT TRUE'
-          : 'TINYINT(1) NOT NULL DEFAULT 1',
-    )
-    .replaceAll('{TS}', pg || sqlite ? '"timestamp"' : '`timestamp`');
+    .replaceAll('{AUTO_ID}', spec.autoId)
+    .replaceAll('{LONGTEXT}', spec.longText)
+    .replaceAll('{BOOL_FALSE}', spec.boolFalse)
+    .replaceAll('{BOOL_TRUE}', spec.boolTrue)
+    .replaceAll('{TS}', spec.timestampCol);
 }
 
-function buildCoreStatements(dialect: SqlDialect, sqlite = false): string[] {
-  const pg = dialect === 'postgres' || sqlite;
+function buildCoreStatements(spec: DialectSpec): string[] {
   const stmts: string[] = [];
 
   for (const [table, def] of Object.entries(CORE_TABLES)) {
-    const cols = expandTokens(def.columns.trim(), dialect, sqlite);
+    const cols = expandTokens(def.columns.trim(), spec);
     const indexes = Object.entries(def.indexes ?? {});
-    const inlineIdx = !pg
-      ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, dialect, sqlite)})`).join('')
+    const inlineIdx = spec.inlineIndexes
+      ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, spec)})`).join('')
       : '';
-    stmts.push(`CREATE TABLE IF NOT EXISTS ${table} (\n      ${cols}${inlineIdx}\n    )${pg ? '' : ` ${MYSQL_OPTS}`}`);
-    if (pg) {
+    stmts.push(`CREATE TABLE IF NOT EXISTS ${table} (\n      ${cols}${inlineIdx}\n    )${spec.tableOpts}`);
+    if (!spec.inlineIndexes) {
       for (const [idx, expr] of indexes) {
-        stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, dialect, sqlite)})`);
+        stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, spec)})`);
       }
     }
   }
 
-  stmts.push(
-    pg
-      ? 'INSERT INTO _server_sync_clock (id, checkpoint) VALUES (1, 0) ON CONFLICT (id) DO NOTHING'
-      : 'INSERT IGNORE INTO _server_sync_clock (id, checkpoint) VALUES (1, 0)',
-  );
+  stmts.push(spec.insertClockSql);
   return stmts;
 }
 
@@ -181,37 +152,28 @@ const PROJECT_SCOPED_TABLES = [
 
 async function withMigrationLock<T>(
   db: SqlExecutor,
+  spec: DialectSpec,
   fn: () => Promise<T>,
 ): Promise<T> {
-  if (isSqlite(db)) return fn();
-  if (db.dialect === 'postgres') {
-    await db.query('SELECT pg_advisory_lock(72839104)').catch(() => {});
-    try {
-      return await fn();
-    } finally {
-      await db.query('SELECT pg_advisory_unlock(72839104)').catch(() => {});
-    }
-  }
-  await db.query("SELECT GET_LOCK('lls_migrate', 30)").catch(() => {});
+  if (!spec.migrationLock) return fn();
+  await db.query(spec.migrationLock.acquire).catch(() => {});
   try {
     return await fn();
   } finally {
-    await db.query("SELECT RELEASE_LOCK('lls_migrate')").catch(() => {});
+    await db.query(spec.migrationLock.release).catch(() => {});
   }
 }
 
 export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[] }> {
-  return withMigrationLock(db, async () => {
-    const sqlite = isSqlite(db);
+  const spec = getDialectSpec(db);
+  return withMigrationLock(db, spec, async () => {
     await db.execute(
-      db.dialect === 'postgres' || sqlite
-        ? 'CREATE TABLE IF NOT EXISTS _lls_migrations (id VARCHAR(128) PRIMARY KEY, applied_at BIGINT NOT NULL)'
-        : `CREATE TABLE IF NOT EXISTS _lls_migrations (id VARCHAR(128) PRIMARY KEY, applied_at BIGINT NOT NULL) ${MYSQL_OPTS}`,
+      `CREATE TABLE IF NOT EXISTS _lls_migrations (id VARCHAR(128) PRIMARY KEY, applied_at BIGINT NOT NULL)${spec.tableOpts}`,
     );
     const done = new Set((await db.query<{ id: string }>('SELECT id FROM _lls_migrations')).map((r) => r.id));
     const applied: string[] = [];
     if (!done.has(MIGRATIONS[0].id)) {
-      for (const stmt of buildCoreStatements(db.dialect, sqlite)) await db.execute(stmt);
+      for (const stmt of buildCoreStatements(spec)) await db.execute(stmt);
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[0].id, Date.now()]);
       applied.push(MIGRATIONS[0].id);
     }
