@@ -29,6 +29,7 @@ export interface ServerSettings {
   rulesPath?: string;
   commandsDir?: string;
   cronsPath?: string;
+  projectsDir?: string;
   multiInstance: boolean;
   apiKey: string;
   /** Signs user tokens. Enables /auth when set. */
@@ -82,6 +83,7 @@ export function loadSettings(
     rulesPath: env.RULES_PATH || undefined,
     commandsDir: env.COMMANDS_DIR || undefined,
     cronsPath: env.CRONS_PATH || undefined,
+    projectsDir: env.PROJECTS_DIR || undefined,
     multiInstance: env.MULTI_INSTANCE === 'true',
     apiKey: env.SERVER_API_KEY!,
     appSecret: env.APP_SECRET?.trim() || undefined,

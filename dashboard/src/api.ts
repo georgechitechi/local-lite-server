@@ -43,6 +43,15 @@ export function setStoredToken(token: string) {
   sessionStorage.setItem('lls_stats_token', token.trim());
 }
 
+export function getActiveProject(): string {
+  return sessionStorage.getItem('lls_active_project') ?? '';
+}
+
+export function setActiveProject(slug: string) {
+  if (slug) sessionStorage.setItem('lls_active_project', slug);
+  else sessionStorage.removeItem('lls_active_project');
+}
+
 export async function apiFetch<T = any>(
   path: string,
   token: string,
@@ -52,6 +61,10 @@ export async function apiFetch<T = any>(
     ...(init.headers as Record<string, string> | undefined),
   };
   if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+  const project = getActiveProject();
+  if (project && !path.startsWith('/api/projects')) {
+    headers['X-Project'] = project;
+  }
   if (init.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }

@@ -1,4 +1,10 @@
+import path from 'node:path';
 import { loadSettings, type ServerSettings } from './config.js';
+import {
+  createMultiProjectHost,
+  discoverProjectSlugs,
+  mountProject,
+} from './projects.js';
 import {
   createDatabase,
   ensureDatabaseExists,
@@ -114,6 +120,42 @@ export async function migrate(
 /** Shared boot used by the CLI and the cPanel entry point. */
 export async function start() {
   const settings = loadSettings();
+  const projectsDir = path.resolve(settings.projectsDir ?? 'projects');
+  const slugs = discoverProjectSlugs(projectsDir);
+
+  if (slugs.length > 0 || settings.projectsDir) {
+    const hostApp = createMultiProjectHost({
+      projectsDir,
+      adminApiKey: settings.apiKey,
+    });
+    for (const slug of slugs) {
+      const mounted = await mountProject(slug, path.join(projectsDir, slug));
+      hostApp.register(mounted);
+      console.log(
+        `[local-lite-server] project "${slug}" (${mounted.settings.dialect}) -> /p/${slug}`,
+      );
+    }
+    const server = createHttpServer(hostApp);
+    const host = process.env.SERVER_HOST || '127.0.0.1';
+    let activePort = settings.port;
+    const listen = () =>
+      typeof activePort === 'number'
+        ? server.listen(activePort, host, () => {
+            console.log(
+              `\x1b[32m[local-lite-server] multi-project console: http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${activePort}\x1b[0m`,
+            );
+          })
+        : server.listen(activePort);
+    listen();
+    const shutdown = () => {
+      server.close();
+      void hostApp.closeAll().finally(() => process.exit(0));
+    };
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
+    return server;
+  }
+
   const schema = await loadSchema(settings);
   const rulesFile = resolveRulesFile(settings.rulesPath);
   const rules: RulesDictionary = rulesFile

@@ -53,6 +53,13 @@ export {
   ForbiddenError,
 } from './db/tableStorage.js';
 export { createApp, createHttpServer } from './server.js';
+export {
+  createMultiProjectHost,
+  discoverProjectSlugs,
+  mountProject,
+  scaffoldProjectDir,
+} from './projects.js';
+export type { MountedProject } from './projects.js';
 export { loadRoutesFile, resolveRoutesFile } from './services/routes.js';
 export type { MailMessage } from './core/http.js';
 export type {

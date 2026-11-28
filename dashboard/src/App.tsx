@@ -10,6 +10,7 @@ import {
   Menu,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Settings as SettingsIcon,
   Terminal,
@@ -18,7 +19,9 @@ import {
 } from 'lucide-react';
 import {
   apiFetch,
+  getActiveProject,
   getStoredToken,
+  setActiveProject,
   type StatsPayload,
 } from './api';
 import { AuthKeys } from './pages/AuthKeys';
@@ -67,6 +70,30 @@ export function App() {
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
+  const [project, setProject] = useState<string>(getActiveProject);
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ projects: Array<{ slug: string; dialect: string }> }>(
+        '/api/projects',
+        token,
+      );
+      if (Array.isArray(res.projects)) {
+        setProjects(res.projects);
+        if (!getActiveProject() && res.projects.length > 0) {
+          setActiveProject(res.projects[0].slug);
+          setProject(res.projects[0].slug);
+        }
+      }
+    } catch {
+      // Single-project mode returns 404 for /api/projects
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
 
   const loadStats = useCallback(
     async (force = false) => {
@@ -145,6 +172,49 @@ export function App() {
         </div>
 
         <div className="header-right">
+          {projects.length > 0 && (
+            <div className="row" style={{ gap: 6 }}>
+              <select
+                className="select"
+                style={{ padding: '4px 8px', fontSize: 12 }}
+                value={project}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setActiveProject(next);
+                  setProject(next);
+                  void loadStats(true);
+                }}
+              >
+                {projects.map((p) => (
+                  <option key={p.slug} value={p.slug}>
+                    /p/{p.slug} ({p.dialect})
+                  </option>
+                ))}
+              </select>
+              <button
+                className="btn btn-sm"
+                title="Create new project"
+                onClick={async () => {
+                  const slug = window.prompt('New project slug (lowercase a-z, 0-9, -):');
+                  if (!slug) return;
+                  try {
+                    const res = await apiFetch<{ project: { slug: string } }>('/api/projects', token, {
+                      method: 'POST',
+                      body: JSON.stringify({ slug: slug.trim().toLowerCase() }),
+                    });
+                    setActiveProject(res.project.slug);
+                    setProject(res.project.slug);
+                    await loadProjects();
+                    await loadStats(true);
+                  } catch (e: any) {
+                    setError(e?.message || 'Failed to create project');
+                  }
+                }}
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          )}
           <button
             className={`btn btn-sm ${autoRefresh ? 'btn-active' : ''}`}
             onClick={() => setAutoRefresh((v) => !v)}
