@@ -50,8 +50,15 @@ describe('local-lite-server app', () => {
   const app = createApp(loadSettings(env), fakeExecutor(), schema);
 
   it('rejects bad dialect and missing vars', () => {
-    expect(() => loadSettings({ ...env, DB_DIALECT: 'sqlite' })).toThrow();
+    expect(() => loadSettings({ ...env, DB_DIALECT: 'mssql' })).toThrow();
     expect(() => loadSettings({})).toThrow(/Missing/);
+    const sqlite = loadSettings({
+      DB_DIALECT: 'sqlite',
+      SERVER_API_KEY: 'k',
+      APP_SECRET: env.APP_SECRET,
+    });
+    expect(sqlite.dialect).toBe('sqlite');
+    expect(sqlite.db.database).toBe('./data/local-lite.sqlite');
   });
 
   it('resolves template schema.ts and rejects invalid schema values', () => {

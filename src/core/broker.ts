@@ -50,7 +50,7 @@ export async function createClusterBroker(
   db: SqlExecutor,
 ): Promise<ManagedBroker> {
   const local = createSyncEventBroker();
-  if (!settings.multiInstance) {
+  if (!settings.multiInstance || settings.dialect === 'sqlite') {
     return { ...local, close: async () => {} };
   }
 

@@ -15,7 +15,15 @@ import { applySchema, normalizeSchema } from '../../src/db/schema.js';
 import { createApp } from '../../src/server.js';
 import { createOutboxWorker } from '../../src/services/outbox.js';
 
-function parseDbUrl(dialect: 'mysql' | 'postgres', rawUrl: string) {
+function parseDbUrl(dialect: 'mysql' | 'postgres' | 'sqlite', rawUrl: string) {
+  if (dialect === 'sqlite') {
+    return loadSettings({
+      DB_DIALECT: 'sqlite',
+      DB_PATH: rawUrl,
+      SERVER_API_KEY: 'it-admin-key',
+      APP_SECRET: 'it-secret-key-0123456789abcdef0123',
+    });
+  }
   const u = new URL(rawUrl);
   return loadSettings({
     DB_DIALECT: dialect,
@@ -29,7 +37,7 @@ function parseDbUrl(dialect: 'mysql' | 'postgres', rawUrl: string) {
   });
 }
 
-async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
+async function runEngineSuite(dialect: 'mysql' | 'postgres' | 'sqlite', rawUrl: string) {
   const settings = parseDbUrl(dialect, rawUrl);
   const database = await createDatabase(settings);
   try {
@@ -232,6 +240,12 @@ async function runEngineSuite(dialect: 'mysql' | 'postgres', rawUrl: string) {
     await database.close();
   }
 }
+
+describe('Live SQLite integration', () => {
+  it('runs migrations, RLS, lenses, snapshots, commands, projections, outbox, and compaction', async () => {
+    await runEngineSuite('sqlite', ':memory:');
+  });
+});
 
 describe.runIf(Boolean(process.env.TEST_MYSQL_URL))(
   'Live MySQL integration',

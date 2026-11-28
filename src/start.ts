@@ -34,6 +34,7 @@ import { createClusterBroker } from './core/broker.js';
 import { createApp, createHttpServer } from './server.js';
 
 async function tryCreateDatabase(s: ServerSettings): Promise<boolean> {
+  if (s.dialect === 'sqlite') return true;
   try {
     if (s.dialect === 'postgres') {
       const pg = (await import('pg')).default;

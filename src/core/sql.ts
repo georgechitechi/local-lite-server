@@ -1,6 +1,7 @@
 import { quoteIdent, type SqlExecutor } from 'local-lite/server';
+import { isSqlite } from '../db/client.js';
 
-/** Idempotently adds a column to a table across MySQL and Postgres. */
+/** Idempotently adds a column to a table across MySQL, Postgres, and SQLite. */
 export async function ensureColumn(
   db: SqlExecutor,
   table: string,
@@ -13,18 +14,20 @@ export async function ensureColumn(
       `ALTER TABLE ${q(table)} ADD COLUMN ${q(column)} ${definition}`,
     );
   } catch (err: any) {
-    // Ignore "duplicate column" (MySQL ER_DUP_FIELDNAME=1060, Postgres 42701).
+    // Ignore "duplicate column" (MySQL ER_DUP_FIELDNAME=1060, Postgres 42701, SQLite).
     if (
       err?.errno === 1060 ||
       err?.code === 'ER_DUP_FIELDNAME' ||
-      err?.code === '42701'
+      err?.code === '42701' ||
+      (typeof err?.message === 'string' &&
+        err.message.toLowerCase().includes('duplicate column'))
     )
       return;
     throw err;
   }
 }
 
-/** Idempotently creates an index across MySQL and Postgres. */
+/** Idempotently creates an index across MySQL, Postgres, and SQLite. */
 export async function ensureIndex(
   db: SqlExecutor,
   table: string,
@@ -33,7 +36,7 @@ export async function ensureIndex(
 ): Promise<void> {
   const q = (n: string) => quoteIdent(n, db.dialect);
   const colsSql = columns.map((c) => q(c)).join(', ');
-  if (db.dialect === 'postgres') {
+  if (db.dialect === 'postgres' || isSqlite(db)) {
     await db.execute(
       `CREATE INDEX IF NOT EXISTS ${q(indexName)} ON ${q(table)} (${colsSql})`,
     );

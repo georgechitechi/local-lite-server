@@ -1,5 +1,7 @@
 import type { SqlDialect } from 'local-lite/server';
 
+export type AppDialect = SqlDialect | 'sqlite';
+
 export interface SmtpSettings {
   host: string;
   port: number;
@@ -11,7 +13,7 @@ export interface SmtpSettings {
 
 export interface ServerSettings {
   port: number | string;
-  dialect: SqlDialect;
+  dialect: AppDialect;
   db: {
     host: string;
     port: number;
@@ -39,14 +41,16 @@ export function loadSettings(
   env: NodeJS.ProcessEnv = process.env,
 ): ServerSettings {
   const dialect = (env.DB_DIALECT ?? 'mysql').toLowerCase();
-  if (dialect !== 'mysql' && dialect !== 'postgres') {
+  if (dialect !== 'mysql' && dialect !== 'postgres' && dialect !== 'sqlite') {
     throw new Error(
-      `DB_DIALECT must be "mysql" or "postgres", got "${dialect}".`,
+      `DB_DIALECT must be "mysql", "postgres", or "sqlite", got "${dialect}".`,
     );
   }
-  const missing = ['DB_HOST', 'DB_USER', 'DB_NAME', 'SERVER_API_KEY'].filter(
-    (k) => !env[k],
-  );
+  const required =
+    dialect === 'sqlite'
+      ? ['SERVER_API_KEY']
+      : ['DB_HOST', 'DB_USER', 'DB_NAME', 'SERVER_API_KEY'];
+  const missing = required.filter((k) => !env[k]);
   if (missing.length) {
     throw new Error(
       `Missing required environment variables: ${missing.join(', ')}`,
@@ -58,11 +62,16 @@ export function loadSettings(
     port: /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort,
     dialect,
     db: {
-      host: env.DB_HOST!,
-      port: Number(env.DB_PORT || (dialect === 'postgres' ? 5432 : 3306)),
-      user: env.DB_USER!,
+      host: env.DB_HOST ?? '',
+      port: Number(
+        env.DB_PORT || (dialect === 'postgres' ? 5432 : dialect === 'mysql' ? 3306 : 0),
+      ),
+      user: env.DB_USER ?? '',
       password: env.DB_PASSWORD ?? '',
-      database: env.DB_NAME!,
+      database:
+        dialect === 'sqlite'
+          ? env.DB_PATH || env.DB_NAME || './data/local-lite.sqlite'
+          : env.DB_NAME!,
       ssl: env.DB_SSL === 'true',
       poolSize: Number(env.DB_POOL_SIZE || 5),
     },

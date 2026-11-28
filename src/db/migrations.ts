@@ -1,5 +1,6 @@
 import type { SqlDialect, SqlExecutor } from 'local-lite/server';
 import { ensureColumn } from '../core/sql.js';
+import { isSqlite } from './client.js';
 
 const MYSQL_OPTS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci';
 
@@ -112,30 +113,51 @@ const CORE_TABLES: Record<string, TableDef> = {
   },
 };
 
-function expandTokens(sql: string, dialect: SqlDialect): string {
+function expandTokens(sql: string, dialect: SqlDialect, sqlite = false): string {
   const pg = dialect === 'postgres';
   return sql
-    .replaceAll('{AUTO_ID}', pg ? 'BIGSERIAL PRIMARY KEY' : 'BIGINT AUTO_INCREMENT PRIMARY KEY')
-    .replaceAll('{LONGTEXT}', pg ? 'TEXT' : 'LONGTEXT')
-    .replaceAll('{BOOL_FALSE}', pg ? 'BOOLEAN NOT NULL DEFAULT FALSE' : 'TINYINT(1) NOT NULL DEFAULT 0')
-    .replaceAll('{BOOL_TRUE}', pg ? 'BOOLEAN NOT NULL DEFAULT TRUE' : 'TINYINT(1) NOT NULL DEFAULT 1')
-    .replaceAll('{TS}', pg ? '"timestamp"' : '`timestamp`');
+    .replaceAll(
+      '{AUTO_ID}',
+      sqlite
+        ? 'INTEGER PRIMARY KEY AUTOINCREMENT'
+        : pg
+          ? 'BIGSERIAL PRIMARY KEY'
+          : 'BIGINT AUTO_INCREMENT PRIMARY KEY',
+    )
+    .replaceAll('{LONGTEXT}', pg || sqlite ? 'TEXT' : 'LONGTEXT')
+    .replaceAll(
+      '{BOOL_FALSE}',
+      sqlite
+        ? 'INTEGER NOT NULL DEFAULT 0'
+        : pg
+          ? 'BOOLEAN NOT NULL DEFAULT FALSE'
+          : 'TINYINT(1) NOT NULL DEFAULT 0',
+    )
+    .replaceAll(
+      '{BOOL_TRUE}',
+      sqlite
+        ? 'INTEGER NOT NULL DEFAULT 1'
+        : pg
+          ? 'BOOLEAN NOT NULL DEFAULT TRUE'
+          : 'TINYINT(1) NOT NULL DEFAULT 1',
+    )
+    .replaceAll('{TS}', pg || sqlite ? '"timestamp"' : '`timestamp`');
 }
 
-function buildCoreStatements(dialect: SqlDialect): string[] {
-  const pg = dialect === 'postgres';
+function buildCoreStatements(dialect: SqlDialect, sqlite = false): string[] {
+  const pg = dialect === 'postgres' || sqlite;
   const stmts: string[] = [];
 
   for (const [table, def] of Object.entries(CORE_TABLES)) {
-    const cols = expandTokens(def.columns.trim(), dialect);
+    const cols = expandTokens(def.columns.trim(), dialect, sqlite);
     const indexes = Object.entries(def.indexes ?? {});
     const inlineIdx = !pg
-      ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, dialect)})`).join('')
+      ? indexes.map(([idx, expr]) => `,\n      INDEX ${idx} (${expandTokens(expr, dialect, sqlite)})`).join('')
       : '';
     stmts.push(`CREATE TABLE IF NOT EXISTS ${table} (\n      ${cols}${inlineIdx}\n    )${pg ? '' : ` ${MYSQL_OPTS}`}`);
     if (pg) {
       for (const [idx, expr] of indexes) {
-        stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, dialect)})`);
+        stmts.push(`CREATE INDEX IF NOT EXISTS ${idx} ON ${table} (${expandTokens(expr, dialect, sqlite)})`);
       }
     }
   }
@@ -161,6 +183,7 @@ async function withMigrationLock<T>(
   db: SqlExecutor,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (isSqlite(db)) return fn();
   if (db.dialect === 'postgres') {
     await db.query('SELECT pg_advisory_lock(72839104)').catch(() => {});
     try {
@@ -179,15 +202,16 @@ async function withMigrationLock<T>(
 
 export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[] }> {
   return withMigrationLock(db, async () => {
+    const sqlite = isSqlite(db);
     await db.execute(
-      db.dialect === 'postgres'
+      db.dialect === 'postgres' || sqlite
         ? 'CREATE TABLE IF NOT EXISTS _lls_migrations (id VARCHAR(128) PRIMARY KEY, applied_at BIGINT NOT NULL)'
         : `CREATE TABLE IF NOT EXISTS _lls_migrations (id VARCHAR(128) PRIMARY KEY, applied_at BIGINT NOT NULL) ${MYSQL_OPTS}`,
     );
     const done = new Set((await db.query<{ id: string }>('SELECT id FROM _lls_migrations')).map((r) => r.id));
     const applied: string[] = [];
     if (!done.has(MIGRATIONS[0].id)) {
-      for (const stmt of buildCoreStatements(db.dialect)) await db.execute(stmt);
+      for (const stmt of buildCoreStatements(db.dialect, sqlite)) await db.execute(stmt);
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[0].id, Date.now()]);
       applied.push(MIGRATIONS[0].id);
     }
