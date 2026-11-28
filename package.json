@@ -1,7 +1,7 @@
 {
   "name": "local-lite-server",
   "version": "0.1.10",
-  "description": "Local-first SQL sync & command engine for MySQL and PostgreSQL. Zero Docker.",
+  "description": "Local-first SQL sync & command engine for SQLite, MySQL, and PostgreSQL. Zero Docker.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -21,6 +21,7 @@
   "files": [
     "dist",
     "dashboard/dist",
+    "scripts",
     "skills",
     "templates",
     "docs",
@@ -38,6 +39,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "esbuild": "^0.28.2",
     "local-lite": "^3.3.5",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.6.1",
@@ -47,7 +49,6 @@
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
-    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
