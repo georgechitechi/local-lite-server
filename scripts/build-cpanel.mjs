@@ -25,8 +25,12 @@ const external = [
 ];
 
 // 1. Bundle server entry (CLI + start + all npm deps) with ESM code-splitting into chunks/
+const serverEntry = fs.existsSync(path.resolve(pkgRoot, 'dist/cli.js'))
+  ? path.resolve(pkgRoot, 'dist/cli.js')
+  : path.resolve(pkgRoot, 'src/cli.ts');
+
 await build({
-  entryPoints: { app: path.resolve(pkgRoot, 'src/cli.ts') },
+  entryPoints: { app: serverEntry },
   outdir: outDir,
   entryNames: '[name]',
   chunkNames: 'chunks/[name]-[hash]',
