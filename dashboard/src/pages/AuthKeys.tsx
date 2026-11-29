@@ -1,5 +1,15 @@
-import { useState } from 'react';
-import { Ban, Copy, KeyRound, Lock, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Ban,
+  Copy,
+  KeyRound,
+  Lock,
+  Plus,
+  Search,
+  Trash2,
+  Unlock,
+  Users,
+} from 'lucide-react';
 import { apiFetch, useDashboardData } from '../api';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -19,7 +29,9 @@ export function AuthKeys({
   const [role, setRole] = useState<'admin' | 'user'>('admin');
   const [expiryDays, setExpiryDays] = useState<string>('30');
   const [createdKey, setCreatedKey] = useState('');
+  const [copied, setCopied] = useState(false);
   const [search, setSearch] = useState('');
+  const [keyFilter, setKeyFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [confirmTarget, setConfirmTarget] = useState<{
     type: 'key' | 'user';
     id: string;
@@ -37,6 +49,16 @@ export function AuthKeys({
     onError,
   );
 
+  const filteredKeys = useMemo(() => {
+    if (keyFilter === 'all') return keys;
+    const now = Date.now();
+    return keys.filter((k) => {
+      const expired = Boolean(k.expiresAt && Number(k.expiresAt) <= now);
+      const isActive = !k.revokedAt && !expired;
+      return keyFilter === 'active' ? isActive : !isActive;
+    });
+  }, [keys, keyFilter]);
+
   const createKey = async () => {
     if (!name.trim()) return;
     const days = Number(expiryDays);
@@ -49,6 +71,7 @@ export function AuthKeys({
       }),
     });
     setCreatedKey(res.key);
+    setCopied(false);
     setName('');
     await load();
   };
@@ -74,25 +97,38 @@ export function AuthKeys({
   return (
     <div className="space-y-4">
       <PageCard
-        title={`API Keys (${keys.length})`}
+        title={`API Keys (${filteredKeys.length})`}
+        subtitle="Programmatic bearer tokens for sync clients & services"
         icon={<KeyRound size={16} />}
         actions={
-          <button
-            className="btn btn-primary btn-sm"
-            onClick={() => {
-              setCreatedKey('');
-              setName('');
-              setRole('admin');
-              setExpiryDays('30');
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={14} /> Create API Key
-          </button>
+          <>
+            <select
+              className="select"
+              value={keyFilter}
+              onChange={(e) => setKeyFilter(e.target.value as 'all' | 'active' | 'inactive')}
+            >
+              <option value="all">All keys</option>
+              <option value="active">Active only</option>
+              <option value="inactive">Revoked / expired</option>
+            </select>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setCreatedKey('');
+                setCopied(false);
+                setName('');
+                setRole('admin');
+                setExpiryDays('30');
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={14} /> Create API Key
+            </button>
+          </>
         }
       >
         <DataTable
-          rows={keys}
+          rows={filteredKeys}
           rowKey={(k) => String(k.id)}
           defaultPageSize={10}
           emptyTitle="No API keys"
@@ -101,7 +137,7 @@ export function AuthKeys({
             {
               key: 'name',
               header: 'Name',
-              render: (k) => <span className="font-medium">{k.name}</span>,
+              render: (k) => <span className="font-medium text-[#e6edf7]">{k.name}</span>,
             },
             {
               key: 'prefix',
@@ -178,13 +214,17 @@ export function AuthKeys({
 
       <PageCard
         title={`User Accounts (${accounts.length})`}
+        subtitle="Accounts signed up via /auth or console"
         icon={<Users size={16} />}
         actions={
-          <div className="row" style={{ gap: 6 }}>
-            <Search size={14} />
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8a9bb5]"
+            />
             <input
-              className="input"
-              style={{ width: 220 }}
+              className="input pl-8"
+              style={{ width: 230 }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search email or name..."
@@ -213,16 +253,18 @@ export function AuthKeys({
               key: 'consoleRole',
               header: 'Console Role',
               render: (a) => {
-                const role = a.console_role || 'user';
+                const roleName = a.console_role || 'user';
                 const cls =
-                  role === 'super_admin'
+                  roleName === 'super_admin'
                     ? 'border-indigo-500/35 bg-indigo-500/10 text-indigo-300'
-                    : role === 'admin'
+                    : roleName === 'admin'
                       ? 'border-sky-500/35 bg-sky-500/10 text-sky-300'
                       : 'border-[#2b3b55] bg-[#162033] text-[#8a9bb5]';
                 return (
-                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${cls}`}>
-                    {role}
+                  <span
+                    className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${cls}`}
+                  >
+                    {roleName}
                   </span>
                 );
               },
@@ -311,24 +353,25 @@ export function AuthKeys({
         }
       >
         {createdKey ? (
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div className="kpi-sub">
-              Save this key now — it will not be shown again:
+          <div className="space-y-3">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              Save this key now — it will not be shown again.
             </div>
-            <pre className="code" style={{ margin: 0, wordBreak: 'break-all' }}>
-              {createdKey}
-            </pre>
+            <pre className="code m-0 break-all">{createdKey}</pre>
             <button
-              className="btn"
-              onClick={() => void navigator.clipboard?.writeText(createdKey)}
+              className="btn w-full justify-center"
+              onClick={() => {
+                void navigator.clipboard?.writeText(createdKey);
+                setCopied(true);
+              }}
             >
-              <Copy size={14} /> Copy to Clipboard
+              <Copy size={14} /> {copied ? 'Copied!' : 'Copy to Clipboard'}
             </button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
-            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-              <span className="kpi-sub">Key Name</span>
+          <div className="space-y-3">
+            <label className="grid gap-1.5 text-xs">
+              <span className="text-[#8a9bb5]">Key Name</span>
               <input
                 className="input"
                 autoFocus
@@ -337,8 +380,8 @@ export function AuthKeys({
                 placeholder="e.g. Mobile Sync"
               />
             </label>
-            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-              <span className="kpi-sub">Role</span>
+            <label className="grid gap-1.5 text-xs">
+              <span className="text-[#8a9bb5]">Role</span>
               <select
                 className="select"
                 value={role}
@@ -348,8 +391,8 @@ export function AuthKeys({
                 <option value="user">user</option>
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-              <span className="kpi-sub">Expiration</span>
+            <label className="grid gap-1.5 text-xs">
+              <span className="text-[#8a9bb5]">Expiration</span>
               <select
                 className="select"
                 value={expiryDays}

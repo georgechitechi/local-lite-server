@@ -145,27 +145,6 @@ export function Storage({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
-          <div className="text-xs font-medium text-[#8a9bb5]">Buckets</div>
-          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {buckets.length}
-          </div>
-        </div>
-        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
-          <div className="text-xs font-medium text-[#8a9bb5]">Stored Files</div>
-          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {totalFiles}
-          </div>
-        </div>
-        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
-          <div className="text-xs font-medium text-[#8a9bb5]">Total Size</div>
-          <div className="mt-1.5 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {formatBytes(totalBytes)}
-          </div>
-        </div>
-      </div>
-
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PageCard
           title={`Storage Buckets (${buckets.length})`}

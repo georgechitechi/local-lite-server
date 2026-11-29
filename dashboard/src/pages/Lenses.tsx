@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Layers, Radio, RefreshCw, Camera } from 'lucide-react';
+import { Camera, Copy, Layers, Radio, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch, getActiveProject, type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
 
@@ -123,73 +123,110 @@ export function Lenses({
   };
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <PageCard
-        title="Sync Lens Explorer & WebSocket Stream"
-        icon={<Layers size={16} />}
-        actions={
-          <>
-            <select
-              className="select"
-              value={lens}
-              onChange={(e) => setLens(e.target.value)}
-            >
-              {stats.lenses.length === 0 ? (
-                <option value="">No lenses registered</option>
-              ) : (
-                stats.lenses.map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))
-              )}
-            </select>
-            <input
-              className="input"
-              type="number"
-              style={{ width: 90 }}
-              value={since}
-              onChange={(e) => setSince(e.target.value)}
-              placeholder="since"
-            />
-            <button className="btn btn-primary btn-sm" onClick={pullDeltas}>
-              <RefreshCw size={14} /> Pull Deltas
-            </button>
-            <button className="btn btn-sm" onClick={fetchSnapshot}>
-              <Camera size={14} /> Snapshot
-            </button>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <PageCard
+          title="Lens Query & Stream"
+          subtitle="Pull deltas, fetch snapshots, or subscribe over /ws"
+          icon={<Layers size={16} />}
+          actions={
+            <>
+              <button className="btn btn-primary btn-sm" onClick={pullDeltas} disabled={!lens}>
+                <RefreshCw size={14} /> Pull Deltas
+              </button>
+              <button className="btn btn-sm" onClick={fetchSnapshot} disabled={!lens}>
+                <Camera size={14} /> Snapshot
+              </button>
+              <button
+                className={`btn btn-sm ${wsConnected ? 'btn-danger' : ''}`}
+                onClick={toggleWs}
+                disabled={!lens && !wsConnected}
+              >
+                <Radio size={14} /> {wsConnected ? 'Disconnect WS' : 'Stream /ws'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="grid gap-1.5 text-xs sm:col-span-2">
+                <span className="text-[#8a9bb5]">Sync Lens</span>
+                <select
+                  className="select"
+                  value={lens}
+                  onChange={(e) => setLens(e.target.value)}
+                >
+                  {stats.lenses.length === 0 ? (
+                    <option value="">No lenses registered</option>
+                  ) : (
+                    stats.lenses.map((l) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              <label className="grid gap-1.5 text-xs">
+                <span className="text-[#8a9bb5]">Since Checkpoint</span>
+                <input
+                  className="input font-mono"
+                  type="number"
+                  value={since}
+                  onChange={(e) => setSince(e.target.value)}
+                  placeholder="0"
+                />
+              </label>
+            </div>
+
+            <label className="grid gap-1.5 text-xs">
+              <span className="text-[#8a9bb5]">Lens Arguments (JSON)</span>
+              <textarea
+                className="textarea"
+                rows={6}
+                value={argsText}
+                onChange={(e) => setArgsText(e.target.value)}
+              />
+            </label>
+          </div>
+        </PageCard>
+
+        <PageCard
+          title="Lens Response"
+          subtitle={wsConnected ? 'Streaming live frames from /ws' : 'Latest HTTP / WS payload'}
+          icon={<Radio size={16} />}
+          actions={
             <button
-              className={`btn btn-sm ${wsConnected ? 'btn-danger' : ''}`}
-              onClick={toggleWs}
+              className="btn btn-sm"
+              onClick={() => void navigator.clipboard?.writeText(output)}
             >
-              <Radio size={14} /> {wsConnected ? 'Disconnect WS' : 'Stream via /ws'}
+              <Copy size={13} /> Copy
             </button>
-          </>
-        }
-      >
-        <textarea
-          className="textarea"
-          rows={3}
-          value={argsText}
-          onChange={(e) => setArgsText(e.target.value)}
-        />
-        <pre className="code">{output}</pre>
-      </PageCard>
+          }
+        >
+          <pre className="code m-0 min-h-[225px] max-h-[360px]">{output}</pre>
+        </PageCard>
+      </div>
 
       <PageCard
         title="Live Sync Event Inspector (/sync/events SSE)"
         subtitle={`WS Clients: ${stats.ws.connectedClients} · Rooms: ${stats.ws.presenceRooms} (${stats.ws.presenceMembers} members)`}
         icon={<Radio size={16} />}
         actions={
-          <button
-            className={`btn btn-sm ${sseActive ? 'btn-danger' : 'btn-primary'}`}
-            onClick={toggleSse}
-          >
-            <Radio size={13} /> {sseActive ? 'Disconnect SSE' : 'Connect /sync/events'}
-          </button>
+          <>
+            <button className="btn btn-sm" onClick={() => setSseLog('Cleared.')}>
+              <Trash2 size={13} /> Clear
+            </button>
+            <button
+              className={`btn btn-sm ${sseActive ? 'btn-danger' : 'btn-primary'}`}
+              onClick={toggleSse}
+            >
+              <Radio size={13} /> {sseActive ? 'Disconnect SSE' : 'Connect /sync/events'}
+            </button>
+          </>
         }
       >
-        <pre className="code">{sseLog}</pre>
+        <pre className="code m-0 max-h-[260px]">{sseLog}</pre>
       </PageCard>
     </div>
   );

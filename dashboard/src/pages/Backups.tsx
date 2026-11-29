@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Download, HardDrive, Plus, Trash2 } from 'lucide-react';
 import { apiFetch, downloadWithAuth, formatBytes, useDashboardData } from '../api';
 import { ActionMenu } from '../components/ActionMenu';
-import { DataTable } from '../components/DataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { DataTable } from '../components/DataTable';
 import { PageCard } from '../components/PageCard';
 
 interface BackupRecord {
@@ -94,7 +94,7 @@ export function Backups({
           {
             key: 'fileName',
             header: 'File',
-            render: (b) => <span className="font-mono text-xs">{b.fileName}</span>,
+            render: (b) => <span className="font-mono text-xs text-[#e6edf7]">{b.fileName}</span>,
           },
           {
             key: 'records',
@@ -159,10 +159,8 @@ export function Backups({
         description={`Permanently delete backup "${confirmFile}" from disk and database?`}
         onCancel={() => setConfirmFile(null)}
         onConfirm={async () => {
-          if (confirmFile) {
-            await deleteBackup(confirmFile);
-            setConfirmFile(null);
-          }
+          if (confirmFile) await deleteBackup(confirmFile);
+          setConfirmFile(null);
         }}
       />
     </PageCard>
