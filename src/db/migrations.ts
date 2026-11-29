@@ -235,7 +235,39 @@ async function withMigrationLock<T>(
   }
 }
 
-export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[] }> {
+function isMissingTableError(err: unknown): boolean {
+  const e = err as { errno?: number; code?: string; message?: string } | null;
+  if (!e) return false;
+  if (e.errno === 1146 || e.code === 'ER_NO_SUCH_TABLE' || e.code === '42P01') return true;
+  return typeof e.message === 'string' && e.message.toLowerCase().includes('no such table');
+}
+
+async function tableExists(db: SqlExecutor, table: string): Promise<boolean> {
+  try {
+    await db.query(`SELECT 1 FROM ${table} LIMIT 0`);
+    return true;
+  } catch (err) {
+    if (isMissingTableError(err)) return false;
+    throw err;
+  }
+}
+
+async function ensureMissingCoreTables(db: SqlExecutor, spec: DialectSpec): Promise<string[]> {
+  const repaired: string[] = [];
+  for (const [table, def] of Object.entries(CORE_TABLES)) {
+    if (await tableExists(db, table)) continue;
+    for (const stmt of buildTableStatements(table, def, spec)) {
+      await db.execute(stmt);
+    }
+    if (table === '_server_sync_clock') {
+      await db.execute(spec.insertClockSql);
+    }
+    repaired.push(table);
+  }
+  return repaired;
+}
+
+export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[]; repaired: string[] }> {
   const spec = getDialectSpec(db);
   return withMigrationLock(db, spec, async () => {
     await db.execute(
@@ -279,7 +311,11 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[3].id, Date.now()]);
       applied.push(MIGRATIONS[3].id);
     }
-    return { applied };
+    const repaired = await ensureMissingCoreTables(db, spec);
+    if (repaired.length) {
+      console.log('[local-lite-server] repaired missing core tables:', repaired.join(', '));
+    }
+    return { applied, repaired };
   });
 }
 
