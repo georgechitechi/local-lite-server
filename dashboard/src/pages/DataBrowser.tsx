@@ -262,8 +262,9 @@ export function DataBrowser({
     if (initialTable && tables.includes(initialTable)) {
       setTable(initialTable);
       setPage(0);
-    } else if (!table && tables.length > 0) {
+    } else if ((!table || !tables.includes(table)) && tables.length > 0) {
       setTable(tables[0]);
+      setPage(0);
     }
   }, [initialTable, table, tables]);
 

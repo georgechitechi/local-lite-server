@@ -146,7 +146,7 @@ export async function runUpgrade(opts: {
       '.env.example',
       '.gitignore',
       'tsconfig.json',
-      'dashboard.config.json',
+      'src/dashboard.config.ts',
     ]);
     for (const rel of collectFiles(tplRoot)) {
       const outRel = (rel === 'gitignore' ? '.gitignore' : rel).replaceAll('\\', '/');

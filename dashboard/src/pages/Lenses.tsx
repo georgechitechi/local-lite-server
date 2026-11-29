@@ -1,7 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Copy, Layers, Radio, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch, getActiveProject, type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
+
+const STORAGE_KEY = 'lls_lenses_state';
+
+interface PersistedLensesState {
+  lens?: string;
+  since?: string;
+  argsText?: string;
+  output?: string;
+  sseLog?: string;
+  wsAuto?: boolean;
+  sseAuto?: boolean;
+}
+
+function loadState(): PersistedLensesState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as PersistedLensesState) : {};
+  } catch {
+    return {};
+  }
+}
 
 export function Lenses({
   stats,
@@ -10,16 +31,19 @@ export function Lenses({
   stats: StatsPayload;
   token: string;
 }) {
-  const [lens, setLens] = useState(stats.lenses[0] ?? '');
-  const [since, setSince] = useState('0');
-  const [argsText, setArgsText] = useState('{}');
+  const [initial] = useState<PersistedLensesState>(loadState);
+  const [lens, setLens] = useState(initial.lens || stats.lenses[0] || '');
+  const [since, setSince] = useState(initial.since ?? '0');
+  const [argsText, setArgsText] = useState(initial.argsText ?? '{}');
   const [output, setOutput] = useState(
-    'Select a lens and click Pull Deltas, Snapshot, or Stream via /ws.',
+    initial.output ?? 'Select a lens and click Pull Deltas, Snapshot, or Stream via /ws.',
   );
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsAuto, setWsAuto] = useState(Boolean(initial.wsAuto));
   const wsRef = useRef<WebSocket | null>(null);
-  const [sseLog, setSseLog] = useState<string>('Disconnected.');
+  const [sseLog, setSseLog] = useState<string>(initial.sseLog ?? 'Disconnected.');
   const [sseActive, setSseActive] = useState(false);
+  const [sseAuto, setSseAuto] = useState(Boolean(initial.sseAuto));
   const sseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
@@ -27,10 +51,107 @@ export function Lenses({
   }, [lens, stats.lenses]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          lens,
+          since,
+          argsText,
+          output,
+          sseLog,
+          wsAuto,
+          sseAuto,
+        }),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [lens, since, argsText, output, sseLog, wsAuto, sseAuto]);
+
+  const buildStreamQs = useCallback(() => {
+    const proj = getActiveProject();
+    const params = new URLSearchParams();
+    if (token.trim()) params.set('token', token.trim());
+    if (proj) params.set('project', proj);
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  }, [token]);
+
+  const connectSse = useCallback(() => {
+    if (sseRef.current) return;
+    const es = new EventSource(`/sync/events${buildStreamQs()}`);
+    sseRef.current = es;
+    setSseActive(true);
+    setSseLog((prev) =>
+      prev === 'Disconnected.' || prev === 'Cleared.'
+        ? 'Listening on /sync/events...'
+        : `Listening on /sync/events...\n${prev}`.slice(0, 6000),
+    );
+    es.onmessage = (ev) => {
+      setSseLog((prev) => `${new Date().toLocaleTimeString()} ${ev.data}\n${prev}`.slice(0, 6000));
+    };
+    es.onerror = () => {
+      setSseLog((prev) => `[SSE reconnecting/closed]\n${prev}`.slice(0, 6000));
+    };
+  }, [buildStreamQs]);
+
+  const connectWs = useCallback(
+    (targetLens: string, targetSince: string, targetArgs: string) => {
+      if (!targetLens || wsRef.current) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws${buildStreamQs()}`);
+      wsRef.current = ws;
+      setWsConnected(true);
+      setOutput((prev) =>
+        prev.startsWith('Select a lens') ? 'Connecting to /ws...' : prev,
+      );
+
+      ws.onopen = () => {
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(targetArgs || '{}');
+        } catch {
+          parsed = {};
+        }
+        ws.send(
+          JSON.stringify({
+            type: 'subscribeLens',
+            id: 'dash-lens',
+            lens: targetLens,
+            since: Number(targetSince || 0),
+            args: parsed,
+          }),
+        );
+      };
+      ws.onmessage = (ev) => {
+        setOutput((prev) => `${ev.data}\n\n${prev}`.slice(0, 6000));
+      };
+      ws.onclose = () => {
+        wsRef.current = null;
+        setWsConnected(false);
+      };
+    },
+    [buildStreamQs],
+  );
+
+  useEffect(() => {
+    if (initial.sseAuto) connectSse();
+    if (initial.wsAuto && (initial.lens || stats.lenses[0])) {
+      connectWs(
+        initial.lens || stats.lenses[0] || '',
+        initial.since ?? '0',
+        initial.argsText ?? '{}',
+      );
+    }
     return () => {
       wsRef.current?.close();
+      wsRef.current = null;
       sseRef.current?.close();
+      sseRef.current = null;
     };
+    // Run once on mount to restore persisted stream connections
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const toggleSse = () => {
@@ -38,20 +159,11 @@ export function Lenses({
       sseRef.current.close();
       sseRef.current = null;
       setSseActive(false);
+      setSseAuto(false);
       return;
     }
-    const proj = getActiveProject();
-    const qs = `token=${encodeURIComponent(token.trim())}${proj ? `&project=${encodeURIComponent(proj)}` : ''}`;
-    const es = new EventSource(`/sync/events?${qs}`);
-    sseRef.current = es;
-    setSseActive(true);
-    setSseLog('Listening on /sync/events...');
-    es.onmessage = (ev) => {
-      setSseLog((prev) => `${new Date().toLocaleTimeString()} ${ev.data}\n${prev}`.slice(0, 6000));
-    };
-    es.onerror = () => {
-      setSseLog((prev) => `[SSE reconnecting/closed]\n${prev}`.slice(0, 6000));
-    };
+    setSseAuto(true);
+    connectSse();
   };
 
   const pullDeltas = async () => {
@@ -85,41 +197,12 @@ export function Lenses({
       wsRef.current.close();
       wsRef.current = null;
       setWsConnected(false);
+      setWsAuto(false);
       return;
     }
     if (!lens) return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const proj = getActiveProject();
-    const qs = `token=${encodeURIComponent(token.trim())}${proj ? `&project=${encodeURIComponent(proj)}` : ''}`;
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws?${qs}`);
-    wsRef.current = ws;
-    setWsConnected(true);
-    setOutput('Connecting to /ws...');
-
-    ws.onopen = () => {
-      let parsed: Record<string, unknown> = {};
-      try {
-        parsed = JSON.parse(argsText || '{}');
-      } catch {
-        parsed = {};
-      }
-      ws.send(
-        JSON.stringify({
-          type: 'subscribeLens',
-          id: 'dash-lens',
-          lens,
-          since: Number(since || 0),
-          args: parsed,
-        }),
-      );
-    };
-    ws.onmessage = (ev) => {
-      setOutput((prev) => `${ev.data}\n\n${prev}`.slice(0, 6000));
-    };
-    ws.onclose = () => {
-      wsRef.current = null;
-      setWsConnected(false);
-    };
+    setWsAuto(true);
+    connectWs(lens, since, argsText);
   };
 
   return (
@@ -127,7 +210,7 @@ export function Lenses({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PageCard
           title="Lens Query & Stream"
-          subtitle="Pull deltas, fetch snapshots, or subscribe over /ws"
+          subtitle="Query or stream /ws"
           icon={<Layers size={16} />}
           actions={
             <>

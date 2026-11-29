@@ -28,6 +28,7 @@ import type { ProjectionRegistry } from './db/projections.js';
 import type { RulesDictionary } from './db/rules.js';
 import type { SchemaDictionary } from './db/schema.js';
 import { TableSyncStorage } from './db/tableStorage.js';
+import { createAdminSession } from './http/adminSession.js';
 import { createAuthContext } from './http/authContext.js';
 import {
   DASHBOARD_SPA_PATHS,
@@ -125,7 +126,14 @@ export function createApp(
     60_000,
     settings.multiInstance,
   );
-  const authCtx = createAuthContext({ settings, apiKeys, auth, authLimiter });
+  const adminSession = createAdminSession(settings, executor, apiKeys);
+  const authCtx = createAuthContext({
+    settings,
+    apiKeys,
+    auth,
+    authLimiter,
+    authenticateAdminSession: adminSession.authenticate,
+  });
 
   const customRoutes =
     typeof customRoutesInput === 'function'

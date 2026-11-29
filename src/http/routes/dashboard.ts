@@ -19,6 +19,7 @@ import {
   upsertTableRow,
 } from '../../core/changes.js';
 import { extractAuthToken, safeEqual } from '../../core/http.js';
+import { importUserModule, resolveProjectFile } from '../../core/resolve.js';
 import { createAdminSession } from '../adminSession.js';
 import { clampLimit } from '../../core/sql.js';
 import type { LensRegistry } from '../../db/lenses.js';
@@ -184,9 +185,24 @@ export function dashboardRoutes(deps: {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);
         if (gate.error) return gate.error;
-        const configPath = path.join(process.cwd(), 'dashboard.config.json');
         try {
-          const raw = await fsp.readFile(configPath, 'utf8');
+          const tsFile = resolveProjectFile(
+            undefined,
+            'DASHBOARD_CONFIG_PATH',
+            ['src/dashboard.config.ts', 'dashboard.config.ts', 'dashboard.config.mjs'],
+          );
+          if (tsFile) {
+            const mod = await importUserModule(tsFile, `?t=${Date.now()}`);
+            const cfg = (mod as any)?.default ?? mod;
+            if (cfg && typeof cfg === 'object' && !Array.isArray(cfg)) {
+              return Response.json(cfg);
+            }
+          }
+        } catch {
+          // Fall through to JSON fallback / defaults
+        }
+        try {
+          const raw = await fsp.readFile(path.join(process.cwd(), 'dashboard.config.json'), 'utf8');
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
             return Response.json(parsed);

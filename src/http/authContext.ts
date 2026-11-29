@@ -7,6 +7,8 @@ import type { ServerSettings } from '../config.js';
 import { extractAuthToken, safeEqual } from '../core/http.js';
 import { ClientError, ForbiddenError } from '../db/tableStorage.js';
 
+import type { AdminSession } from './adminSession.js';
+
 export type ResolvedAuth = CommandAuth;
 
 export function createAuthContext(deps: {
@@ -14,8 +16,9 @@ export function createAuthContext(deps: {
   apiKeys: ApiKeyService;
   auth: AuthService;
   authLimiter: (ip: string) => Promise<{ ok: boolean; retryAfter?: number }>;
+  authenticateAdminSession?: (req: Request) => Promise<AdminSession | null>;
 }) {
-  const { settings, apiKeys, auth, authLimiter } = deps;
+  const { settings, apiKeys, auth, authLimiter, authenticateAdminSession } = deps;
 
   const unauthorized = () =>
     Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -27,7 +30,13 @@ export function createAuthContext(deps: {
     allowQuery = false,
   ): Promise<ResolvedAuth | null> => {
     const token = extractAuthToken(request, allowQuery);
-    if (!token) return null;
+    if (!token) {
+      if (authenticateAdminSession) {
+        const session = await authenticateAdminSession(request).catch(() => null);
+        if (session) return { isAdmin: true, userId: session.userId };
+      }
+      return null;
+    }
 
     if (safeEqual(token, settings.apiKey)) {
       return { isAdmin: true };
