@@ -9,6 +9,8 @@ export interface DashboardContextValue {
   setError: (msg: string) => void;
   autoRefresh: boolean;
   setAutoRefresh: (next: boolean) => void;
+  showDeleted: boolean;
+  setShowDeleted: (next: boolean) => void;
   showToast: (msg: string) => void;
   loadStats: (force?: boolean) => Promise<void>;
   onLogout: (allDevices?: boolean) => Promise<void>;

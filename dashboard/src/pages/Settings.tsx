@@ -44,6 +44,8 @@ export function Settings({
   token,
   autoRefresh,
   onToggleAutoRefresh,
+  showDeleted,
+  onToggleShowDeleted,
   stats,
   onLogout,
   onToast,
@@ -51,6 +53,8 @@ export function Settings({
   token: string;
   autoRefresh: boolean;
   onToggleAutoRefresh: (next: boolean) => void;
+  showDeleted: boolean;
+  onToggleShowDeleted: (next: boolean) => void;
   stats: StatsPayload | null;
   onLogout?: (allDevices?: boolean) => void | Promise<void>;
   onToast?: (msg: string) => void;
@@ -207,6 +211,20 @@ export function Settings({
                   type="checkbox"
                   checked={autoRefresh}
                   onChange={(e) => onToggleAutoRefresh(e.target.checked)}
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 px-3.5 py-2.5 text-xs">
+                <div>
+                  <div className="font-medium text-[#e6edf7]">Show deleted rows</div>
+                  <div className="mt-0.5 text-[#8a9bb5]">
+                    Include soft-deleted records in the Data Browser
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={showDeleted}
+                  onChange={(e) => onToggleShowDeleted(e.target.checked)}
                 />
               </label>
 

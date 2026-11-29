@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Columns,
   Copy,
   Database,
   Pencil,
@@ -9,6 +8,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
+import { dashboardConfig, filterDataBrowserTables, isDataBrowserColumnExcluded } from '../config';
+import { type ForeignKeyOption, useForeignKeyOptions } from '../foreignKeys';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable, type Column } from '../components/DataTable';
@@ -60,6 +61,9 @@ function RowEditor({
   setFormData,
   jsonText,
   setJsonText,
+  refTablesByCol,
+  optionsByTable,
+  loadingByTable,
 }: {
   fields: Record<string, string>;
   mode: 'form' | 'json';
@@ -68,6 +72,9 @@ function RowEditor({
   setFormData: (next: Record<string, any>) => void;
   jsonText: string;
   setJsonText: (s: string) => void;
+  refTablesByCol: Record<string, string>;
+  optionsByTable: Record<string, ForeignKeyOption[]>;
+  loadingByTable: Record<string, boolean>;
 }) {
   const editableCols = Object.entries(fields).filter(
     ([col]) => col !== 'id' && col !== 'updated_at' && col !== 'deleted',
@@ -118,6 +125,49 @@ function RowEditor({
           {editableCols.map(([col, rawType]) => {
             const typeStr = String(rawType).toLowerCase();
             const val = formData[col];
+            const refTable = refTablesByCol[col];
+            if (refTable) {
+              const opts = optionsByTable[refTable] ?? [];
+              const isLoading = loadingByTable[refTable];
+              const strVal = val === null || val === undefined ? '' : String(val);
+              const hasCurrent = strVal !== '' && opts.some((o) => o.id === strVal);
+              return (
+                <label key={col} className="grid gap-1.5 text-xs">
+                  <div className="flex items-center justify-between text-[#8a9bb5]">
+                    <span className="font-mono font-medium text-[#e6edf7]">{col}</span>
+                    <span className="text-[11px]">→ {refTable}</span>
+                  </div>
+                  <select
+                    className="select w-full"
+                    value={strVal}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      const parsed =
+                        next === ''
+                          ? ''
+                          : typeStr.includes('number') || typeStr.includes('int')
+                            ? Number(next)
+                            : next;
+                      setFormData({ ...formData, [col]: parsed });
+                    }}
+                  >
+                    <option value="">
+                      {isLoading && opts.length === 0
+                        ? `Loading ${refTable}...`
+                        : `-- Select ${refTable} --`}
+                    </option>
+                    {strVal !== '' && !hasCurrent && (
+                      <option value={strVal}>{strVal}</option>
+                    )}
+                    {opts.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            }
             if (typeStr.includes('boolean')) {
               return (
                 <label
@@ -177,20 +227,22 @@ export function DataBrowser({
   token,
   onError,
   initialTable,
+  includeDeleted = false,
 }: {
   stats: StatsPayload;
   token: string;
   onError: (msg: string) => void;
   initialTable?: string;
+  includeDeleted?: boolean;
 }) {
-  const tables = stats.tables.map((t) => t.name);
-  const [table, setTable] = useState(initialTable || tables[0] || '');
-  const [includeDeleted, setIncludeDeleted] = useState(false);
+  const allTables = useMemo(() => stats.tables.map((t) => t.name), [stats.tables]);
+  const tables = useMemo(() => filterDataBrowserTables(allTables), [allTables]);
+  const [table, setTable] = useState(
+    initialTable && tables.includes(initialTable) ? initialTable : tables[0] || '',
+  );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
-  const [viewMode, setViewMode] = useState<'columns' | 'json'>('columns');
-  const [showSchema, setShowSchema] = useState(false);
+  const [pageSize, setPageSize] = useState<number>(dashboardConfig.defaultDataBrowserPageSize);
 
   const [showInsert, setShowInsert] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -226,6 +278,12 @@ export function DataBrowser({
   );
 
   const tableFields = schemaMap[table] ?? {};
+  const { refTablesByCol, optionsByTable, loadingByTable } = useForeignKeyOptions(
+    tableFields,
+    allTables,
+    token,
+    showInsert || editingId !== null,
+  );
 
   const openInsert = () => {
     const template: Record<string, any> = {};
@@ -322,11 +380,17 @@ export function DataBrowser({
     };
 
     const schemaCols = Object.entries(tableFields)
-      .filter(([col]) => col !== 'id' && col !== 'updated_at' && col !== 'deleted')
+      .filter(
+        ([col]) =>
+          col !== 'id' &&
+          col !== 'updated_at' &&
+          col !== 'deleted' &&
+          !isDataBrowserColumnExcluded(col),
+      )
       .slice(0, 6);
 
     const middleCols: Column<Record<string, any>>[] =
-      viewMode === 'columns' && schemaCols.length > 0
+      schemaCols.length > 0
         ? schemaCols.map(([col, type]) => ({
             key: `col_${col}`,
             header: col,
@@ -375,7 +439,7 @@ export function DataBrowser({
         ),
       },
     ];
-  }, [tableFields, viewMode]);
+  }, [tableFields]);
 
   if (tables.length === 0) {
     return (
@@ -394,23 +458,6 @@ export function DataBrowser({
       icon={<Database size={16} />}
       actions={
         <>
-          <button
-            className="btn btn-sm"
-            onClick={() => setViewMode((v) => (v === 'columns' ? 'json' : 'columns'))}
-          >
-            {viewMode === 'columns' ? 'JSON View' : 'Table View'}
-          </button>
-          <button className="btn btn-sm" onClick={() => setShowSchema((v) => !v)}>
-            <Columns size={14} /> Schema ({Object.keys(tableFields).length})
-          </button>
-          <button className="btn btn-primary btn-sm" onClick={openInsert}>
-            <Plus size={14} /> Insert Row
-          </button>
-        </>
-      }
-    >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1f2b40] bg-[#0c121e]/60 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
           <select
             className="select"
             value={table}
@@ -433,7 +480,7 @@ export function DataBrowser({
             />
             <input
               className="input pl-8"
-              style={{ width: 220 }}
+              style={{ width: 210 }}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -442,38 +489,14 @@ export function DataBrowser({
               placeholder="Search text or id..."
             />
           </div>
-        </div>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#8a9bb5] hover:text-[#e2e8f0]">
-          <input
-            type="checkbox"
-            checked={includeDeleted}
-            onChange={(e) => {
-              setIncludeDeleted(e.target.checked);
-              setPage(0);
-            }}
-          />
-          Show deleted
-        </label>
-      </div>
-      {showSchema && (
-        <div className="mb-4 rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 p-3.5">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8a9bb5]">
-            Schema: {table}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {Object.entries(tableFields).map(([col, type]) => (
-              <span
-                key={col}
-                className="inline-flex items-center gap-1 rounded-full border border-[#1f2b40] bg-[#111927] px-2.5 py-0.5 text-xs"
-              >
-                <strong className="text-[#e6edf7]">{col}</strong>
-                <span className="text-[#8a9bb5]">: {String(type)}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
+          {dashboardConfig.allowDataBrowserCreate && (
+            <button className="btn btn-primary btn-sm" onClick={openInsert}>
+              <Plus size={14} /> Insert Row
+            </button>
+          )}
+        </>
+      }
+    >
       <DataTable
         rows={rows}
         rowKey={(r) => String(r.id)}
@@ -514,6 +537,9 @@ export function DataBrowser({
           setFormData={setFormData}
           jsonText={jsonText}
           setJsonText={setJsonText}
+          refTablesByCol={refTablesByCol}
+          optionsByTable={optionsByTable}
+          loadingByTable={loadingByTable}
         />
       </SlideOver>
 

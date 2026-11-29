@@ -7,13 +7,15 @@ export const Route = createFileRoute('/settings')({
 });
 
 function SettingsRoute() {
-  const { token, autoRefresh, setAutoRefresh, stats, onLogout, showToast } =
+  const { token, autoRefresh, setAutoRefresh, showDeleted, setShowDeleted, stats, onLogout, showToast } =
     useDashboard();
   return (
     <Settings
       token={token}
       autoRefresh={autoRefresh}
       onToggleAutoRefresh={setAutoRefresh}
+      showDeleted={showDeleted}
+      onToggleShowDeleted={setShowDeleted}
       stats={stats}
       onLogout={onLogout}
       onToast={showToast}

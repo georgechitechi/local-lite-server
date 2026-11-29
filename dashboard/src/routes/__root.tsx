@@ -86,6 +86,21 @@ function RootLayout() {
   const [stats, setStats] = useState<StatsPayload | null>(null);
   const [error, setError] = useState<string>('');
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
+  const [showDeleted, setShowDeletedState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('lls_show_deleted') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setShowDeleted = (next: boolean) => {
+    setShowDeletedState(next);
+    try {
+      localStorage.setItem('lls_show_deleted', next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [projects, setProjects] = useState<Array<{ slug: string; dialect: string }>>([]);
   const [project, setProject] = useState<string>(getActiveProject);
@@ -268,6 +283,8 @@ function RootLayout() {
         setError,
         autoRefresh,
         setAutoRefresh,
+        showDeleted,
+        setShowDeleted,
         showToast,
         loadStats,
         onLogout,
