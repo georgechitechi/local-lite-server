@@ -14,6 +14,7 @@ import {
   createCommandRuntime,
   type CommandRegistry,
 } from './commands/index.js';
+import { withBuiltinCommands } from './commands/builtin.js';
 import type { ServerSettings } from './config.js';
 import {
   corsHeaders,
@@ -58,8 +59,13 @@ export function createApp(
   const storage = new TableSyncStorage(executor, { schema, rules, broker });
   const auth = createAuthService(settings, executor, null);
   const apiKeys = createApiKeyService(executor);
+  const effectiveCommands = withBuiltinCommands(commands, {
+    settings,
+    db: executor,
+    schema,
+  });
   const cmdRuntime = createCommandRuntime({
-    registry: commands,
+    registry: effectiveCommands,
     db: executor,
     schema,
     broker,

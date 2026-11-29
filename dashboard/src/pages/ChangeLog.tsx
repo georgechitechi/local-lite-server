@@ -37,6 +37,7 @@ export function ChangeLog({
       (r) =>
         String(r.table_name ?? '').toLowerCase().includes(q) ||
         String(r.row_id ?? '').toLowerCase().includes(q) ||
+        String(r.operation ?? '').toLowerCase().includes(q) ||
         String(r.id ?? '').includes(q),
     );
   }, [rows, search]);
@@ -114,6 +115,25 @@ export function ChangeLog({
                   {r.table_name}
                 </span>
               ),
+            },
+            {
+              key: 'operation',
+              header: 'Operation',
+              render: (r) => {
+                const op = String(r.operation || '').toLowerCase();
+                if (!op) return <span className="text-xs text-[#8a9bb5]">—</span>;
+                const cls =
+                  op === 'remove' || op === 'delete'
+                    ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                    : op === 'insert'
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : 'border-sky-500/35 bg-sky-500/10 text-sky-300';
+                return (
+                  <span className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${cls}`}>
+                    {op}
+                  </span>
+                );
+              },
             },
             {
               key: 'row_id',

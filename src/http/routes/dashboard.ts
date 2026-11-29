@@ -362,7 +362,8 @@ export function dashboardRoutes(deps: {
             const merged = existing[0]
               ? { ...fromDbRow(fields, existing[0]), ...data }
               : data;
-            const c = await recordChange(tx, table, id);
+            const op = body.action === 'update' ? 'patch' : 'insert';
+            const c = await recordChange(tx, table, id, '_server_changes', '_server_sync_clock', undefined, op);
             await upsertTableRow(tx, table, fields, id, merged, c);
             return c;
           });
@@ -382,7 +383,7 @@ export function dashboardRoutes(deps: {
           const id = String(body.id ?? '');
           if (!id) return Response.json({ error: 'id required.' }, { status: 400 });
           const ts = await db.withTransaction(async (tx) => {
-            const c = await recordChange(tx, table, id);
+            const c = await recordChange(tx, table, id, '_server_changes', '_server_sync_clock', undefined, 'remove');
             await setRowDeleted(tx, table, id, true, c);
             return c;
           });
@@ -444,7 +445,7 @@ export function dashboardRoutes(deps: {
         if (gate.error) return gate.error;
         const limit = clampLimit(new URL(request.url).searchParams.get('limit'), 50, 200);
         const rows = await db.query<Record<string, any>>(
-          `SELECT id, table_name, row_id, ${q('timestamp')} AS ts FROM ${q('_server_changes')} ORDER BY ${q('timestamp')} DESC LIMIT ${limit}`,
+          `SELECT id, table_name, row_id, operation, ${q('timestamp')} AS ts FROM ${q('_server_changes')} ORDER BY ${q('timestamp')} DESC LIMIT ${limit}`,
         );
         return Response.json({ rows });
       },
@@ -651,6 +652,53 @@ export function dashboardRoutes(deps: {
         if (gate.error) return gate.error;
         const rows = cronWorker ? await cronWorker.list() : [];
         return Response.json({ rows });
+      },
+      POST: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        if (!cronWorker) {
+          return Response.json({ error: 'Crons disabled.' }, { status: 400 });
+        }
+        const body = (await request.json().catch(() => ({}))) as {
+          name?: string;
+          schedule?: string;
+          enabled?: boolean;
+          commandName?: string | null;
+          commandArgs?: string | null;
+        };
+        try {
+          await cronWorker.upsert({
+            name: String(body.name ?? ''),
+            schedule: String(body.schedule ?? ''),
+            enabled: body.enabled,
+            commandName: body.commandName,
+            commandArgs: body.commandArgs,
+          });
+          return Response.json({ success: true });
+        } catch (err) {
+          return Response.json(
+            { error: err instanceof Error ? err.message : 'Failed to save cron.' },
+            { status: 400 },
+          );
+        }
+      },
+      DELETE: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        if (!cronWorker) {
+          return Response.json({ error: 'Crons disabled.' }, { status: 400 });
+        }
+        const url = new URL(request.url);
+        const name = url.searchParams.get('name') ?? '';
+        try {
+          await cronWorker.remove(name);
+          return Response.json({ success: true });
+        } catch (err) {
+          return Response.json(
+            { error: err instanceof Error ? err.message : 'Failed to delete cron.' },
+            { status: 400 },
+          );
+        }
       },
     },
     '/api/crons/run': {

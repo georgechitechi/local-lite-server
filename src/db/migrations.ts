@@ -37,6 +37,7 @@ const CORE_TABLES: Record<string, TableDef> = {
       project_id VARCHAR(64) NULL,
       table_name VARCHAR(128) NOT NULL,
       row_id VARCHAR(128) NOT NULL,
+      operation VARCHAR(16) NULL,
       {TS} BIGINT NOT NULL
     `,
     indexes: {
@@ -113,6 +114,9 @@ const CORE_TABLES: Record<string, TableDef> = {
     columns: `
       name VARCHAR(128) NOT NULL PRIMARY KEY,
       schedule VARCHAR(64) NOT NULL,
+      enabled INT NOT NULL DEFAULT 1,
+      command_name VARCHAR(128) NULL,
+      command_args TEXT NULL,
       next_run_at BIGINT NOT NULL,
       last_run_at BIGINT NULL,
       last_status VARCHAR(16) NULL,
@@ -212,6 +216,8 @@ export const MIGRATIONS = [
   { id: '20261128000000_crons_and_columns' },
   { id: '20261128120000_outbox_and_console' },
   { id: '20261128140000_admin_tables' },
+  { id: '20261129000000_cron_crud_columns' },
+  { id: '20261129120000_changes_operation_col' },
 ];
 
 const PROJECT_SCOPED_TABLES = [
@@ -310,6 +316,18 @@ export async function runMigrations(db: SqlExecutor): Promise<{ applied: string[
       }
       await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[3].id, Date.now()]);
       applied.push(MIGRATIONS[3].id);
+    }
+    if (!done.has(MIGRATIONS[4].id)) {
+      await ensureColumn(db, '_lls_crons', 'enabled', 'INT NOT NULL DEFAULT 1');
+      await ensureColumn(db, '_lls_crons', 'command_name', 'VARCHAR(128) NULL');
+      await ensureColumn(db, '_lls_crons', 'command_args', 'TEXT NULL');
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[4].id, Date.now()]);
+      applied.push(MIGRATIONS[4].id);
+    }
+    if (!done.has(MIGRATIONS[5].id)) {
+      await ensureColumn(db, '_server_changes', 'operation', 'VARCHAR(16) NULL');
+      await db.execute('INSERT INTO _lls_migrations (id, applied_at) VALUES (?, ?)', [MIGRATIONS[5].id, Date.now()]);
+      applied.push(MIGRATIONS[5].id);
     }
     const repaired = await ensureMissingCoreTables(db, spec);
     if (repaired.length) {

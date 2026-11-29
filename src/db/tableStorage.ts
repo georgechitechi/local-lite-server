@@ -273,6 +273,12 @@ export class TableSyncStorage implements ServerSyncStorage {
             ...payload,
           });
         }
+        const changeOp =
+          op.operation === 'DELETE'
+            ? 'remove'
+            : hadExisting
+              ? 'patch'
+              : 'insert';
         await appendChangeLog(
           tx,
           op.tableName,
@@ -280,6 +286,7 @@ export class TableSyncStorage implements ServerSyncStorage {
           cursor,
           this.changes,
           this.projectId,
+          changeOp,
         );
 
         const scope = payload[this.scopeField];

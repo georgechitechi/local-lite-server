@@ -7,6 +7,6 @@ export const Route = createFileRoute('/crons')({
 });
 
 function CronsRoute() {
-  const { token, setError } = useDashboard();
-  return <Crons token={token} onError={setError} />;
+  const { token, setError, stats, showToast } = useDashboard();
+  return <Crons token={token} onError={setError} stats={stats} onToast={showToast} />;
 }

@@ -29,17 +29,18 @@ export async function appendChangeLog(
   timestamp: number,
   changesTable = '_server_changes',
   projectId?: string | null,
+  operation?: string | null,
 ): Promise<void> {
   const q = (n: string) => quoteIdent(n, tx.dialect);
   if (projectId) {
     await tx.execute(
-      `INSERT INTO ${q(changesTable)} (table_name, row_id, ${q('timestamp')}, project_id) VALUES (?, ?, ?, ?)`,
-      [table, rowId, timestamp, projectId],
+      `INSERT INTO ${q(changesTable)} (table_name, row_id, operation, ${q('timestamp')}, project_id) VALUES (?, ?, ?, ?, ?)`,
+      [table, rowId, operation ?? null, timestamp, projectId],
     );
   } else {
     await tx.execute(
-      `INSERT INTO ${q(changesTable)} (table_name, row_id, ${q('timestamp')}) VALUES (?, ?, ?)`,
-      [table, rowId, timestamp],
+      `INSERT INTO ${q(changesTable)} (table_name, row_id, operation, ${q('timestamp')}) VALUES (?, ?, ?, ?)`,
+      [table, rowId, operation ?? null, timestamp],
     );
   }
 }
@@ -64,10 +65,11 @@ export async function recordChange(
   changesTable = '_server_changes',
   clockTable = '_server_sync_clock',
   projectId?: string | null,
+  operation?: string | null,
 ): Promise<number> {
   const prev = await lockClock(tx, clockTable);
   const ts = Math.max(Date.now(), prev + 1);
-  await appendChangeLog(tx, table, rowId, ts, changesTable, projectId);
+  await appendChangeLog(tx, table, rowId, ts, changesTable, projectId, operation);
   await commitClock(tx, ts, clockTable);
   return ts;
 }

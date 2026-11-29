@@ -113,6 +113,8 @@ export function createCommandRuntime(opts: {
           id,
           '_server_changes',
           '_server_sync_clock',
+          undefined,
+          op,
         );
         latestCheckpoint = Math.max(latestCheckpoint, ts);
         emitted.push({
