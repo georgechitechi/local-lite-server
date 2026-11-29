@@ -38,6 +38,34 @@ describe('runUpgrade', () => {
     }
   });
 
+  it('appends missing keys to .env without clearing existing keys', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lls-upgrade-env-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'demo', type: 'module' }));
+      fs.writeFileSync(
+        path.join(tmp, '.env.example'),
+        'SERVER_HOST=127.0.0.1\nMY_APP_CUSTOM_VAR=hello\n',
+      );
+      fs.writeFileSync(
+        path.join(tmp, '.env'),
+        'DB_DIALECT=sqlite\nDB_PATH=:memory:\nSERVER_API_KEY=my-secret-key\nCUSTOM_FLAG=keep-me\n',
+      );
+      const res = await runUpgrade({ cwd: tmp, install: false });
+      expect(res.updatedFiles).toContain('.env');
+      expect(res.updatedFiles).toContain('.env.example');
+      const exampleText = fs.readFileSync(path.join(tmp, '.env.example'), 'utf8');
+      expect(exampleText).toContain('MY_APP_CUSTOM_VAR=hello');
+      expect(exampleText).toContain('SERVER_PORT=3000');
+      const envText = fs.readFileSync(path.join(tmp, '.env'), 'utf8');
+      expect(envText).toContain('SERVER_API_KEY=my-secret-key');
+      expect(envText).toContain('CUSTOM_FLAG=keep-me');
+      expect(envText).toContain('SERVER_HOST=127.0.0.1');
+      expect(envText).toContain('SERVER_PORT=3000');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('runDoctor checks health without writing files', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lls-doctor-'));
     try {

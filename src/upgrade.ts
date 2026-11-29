@@ -43,6 +43,21 @@ export function renderTemplate(srcPath: string, vars: Record<string, string>): s
   return content;
 }
 
+function appendMissingEnvKeys(
+  filePath: string,
+  sourceMap: Record<string, string>,
+  resolveValue?: (key: string, defaultVal: string) => string,
+): string[] {
+  const prev = fs.readFileSync(filePath, 'utf8');
+  const current = parseEnvText(prev);
+  const missing = Object.keys(sourceMap).filter((k) => !(k in current));
+  if (missing.length === 0) return [];
+  const lines = missing.map((k) => `${k}=${resolveValue ? resolveValue(k, sourceMap[k]) : sourceMap[k]}`);
+  const sep = prev.length > 0 && !prev.endsWith('\n') ? '\n' : '';
+  fs.writeFileSync(filePath, `${prev}${sep}\n# Added by local-lite-server upgrade\n${lines.join('\n')}\n`);
+  return missing;
+}
+
 export interface UpgradeResult {
   issues: string[];
   warnings: string[];
@@ -125,9 +140,9 @@ export async function runUpgrade(opts: {
   }
 
   // 2. Pull new infra/config template files (skipped in doctor/dryCheck mode)
+  const vars = buildTemplateVars(cwd, opts.version ?? '0.1.0');
   if (!opts.dryCheck) {
     const INFRA_TEMPLATES = new Set(['.env.example', '.gitignore', 'tsconfig.json']);
-    const vars = buildTemplateVars(cwd, opts.version ?? '0.1.0');
     for (const rel of collectFiles(tplRoot)) {
       const outRel = (rel === 'gitignore' ? '.gitignore' : rel).replaceAll('\\', '/');
       if (!INFRA_TEMPLATES.has(outRel)) continue;
@@ -139,11 +154,10 @@ export async function runUpgrade(opts: {
         addedFiles.push(outRel);
         logAdd(outRel);
       } else if (outRel === '.env.example') {
-        const prev = fs.readFileSync(dest, 'utf8');
-        if (prev !== nextContent) {
-          fs.writeFileSync(dest, nextContent);
+        const added = appendMissingEnvKeys(dest, parseEnvText(nextContent));
+        if (added.length > 0) {
           updatedFiles.push(outRel);
-          logUpdate(outRel);
+          logUpdate(`${outRel} (added ${added.join(', ')})`);
         }
       }
     }
@@ -177,7 +191,24 @@ export async function runUpgrade(opts: {
       const exampleMap = parseEnvText(fs.readFileSync(envExampleFile, 'utf8'));
       const missingKeys = Object.keys(exampleMap).filter((k) => !(k in envMap));
       if (missingKeys.length > 0) {
-        logWarn(`New keys in .env.example missing from .env: ${missingKeys.join(', ')}`);
+        if (opts.dryCheck) {
+          logWarn(`New keys in .env.example missing from .env: ${missingKeys.join(', ')}`);
+        } else {
+          const added = appendMissingEnvKeys(envFile, exampleMap, (k, def) => {
+            const val =
+              k === 'SERVER_API_KEY' && def === 'change-me'
+                ? vars.API_KEY
+                : k === 'APP_SECRET' && def === 'change-me'
+                  ? vars.APP_SECRET
+                  : def;
+            envMap[k] = val;
+            return val;
+          });
+          if (added.length > 0) {
+            updatedFiles.push('.env');
+            logUpdate(`.env (added ${added.join(', ')})`);
+          }
+        }
       }
     }
   }
