@@ -117,25 +117,7 @@ if (cmdsDir) {
   }
 }
 
-// 4. Write minimal package.json + .env.example for cPanel / Passenger
-const rootPkg = JSON.parse(fs.readFileSync(path.resolve(pkgRoot, 'package.json'), 'utf8'));
-fs.writeFileSync(
-  path.join(outDir, 'package.json'),
-  JSON.stringify(
-    {
-      name: 'local-lite-server-cpanel',
-      version: rootPkg.version,
-      private: true,
-      type: 'module',
-      main: 'app.mjs',
-      engines: { node: '>=24.0.0' },
-      scripts: { start: 'node app.mjs' },
-    },
-    null,
-    2,
-  ) + '\n',
-);
-
+// 4. Copy .env.example if present (no package.json so cPanel won't prompt for npm install)
 const envExample = path.resolve(cwd, '.env.example');
 if (fs.existsSync(envExample)) {
   fs.copyFileSync(envExample, path.join(outDir, '.env.example'));
