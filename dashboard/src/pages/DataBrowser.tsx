@@ -394,45 +394,6 @@ export function DataBrowser({
       icon={<Database size={16} />}
       actions={
         <>
-          <select
-            className="select"
-            value={table}
-            onChange={(e) => {
-              setTable(e.target.value);
-              setPage(0);
-              setEditingId(null);
-            }}
-          >
-            {tables.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <div className="row" style={{ gap: 6, marginBottom: 0 }}>
-            <Search size={14} />
-            <input
-              className="input"
-              style={{ width: 165 }}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-              placeholder="Search text or id..."
-            />
-          </div>
-          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#8a9bb5]">
-            <input
-              type="checkbox"
-              checked={includeDeleted}
-              onChange={(e) => {
-                setIncludeDeleted(e.target.checked);
-                setPage(0);
-              }}
-            />
-            Deleted
-          </label>
           <button
             className="btn btn-sm"
             onClick={() => setViewMode((v) => (v === 'columns' ? 'json' : 'columns'))}
@@ -448,6 +409,52 @@ export function DataBrowser({
         </>
       }
     >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1f2b40] bg-[#0c121e]/60 px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            className="select"
+            value={table}
+            onChange={(e) => {
+              setTable(e.target.value);
+              setPage(0);
+              setEditingId(null);
+            }}
+          >
+            {tables.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8a9bb5]"
+            />
+            <input
+              className="input pl-8"
+              style={{ width: 220 }}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search text or id..."
+            />
+          </div>
+        </div>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#8a9bb5] hover:text-[#e2e8f0]">
+          <input
+            type="checkbox"
+            checked={includeDeleted}
+            onChange={(e) => {
+              setIncludeDeleted(e.target.checked);
+              setPage(0);
+            }}
+          />
+          Show deleted
+        </label>
+      </div>
       {showSchema && (
         <div className="mb-4 rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 p-3.5">
           <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8a9bb5]">

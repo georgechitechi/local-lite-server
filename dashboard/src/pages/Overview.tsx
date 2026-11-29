@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, Copy, Cpu, Database, Globe, History, Layers, MailCheck, Radio, ShieldCheck } from 'lucide-react';
-import { useDashboardData, type StatsPayload } from '../api';
-import { DataTable } from '../components/DataTable';
+import { Activity, Copy, Cpu, Database, History, Layers, MailCheck, Radio, ShieldCheck } from 'lucide-react';
+import { type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
 
 function Sparkline({ values, color }: { values: number[]; color: string }) {
@@ -45,7 +44,6 @@ function fmtUptime(ms: number) {
 
 export function Overview({
   stats,
-  token,
   onOpenTable,
   onToast,
 }: {
@@ -54,10 +52,6 @@ export function Overview({
   onOpenTable?: (table: string) => void;
   onToast?: (msg: string) => void;
 }) {
-  const [{ endpoints }] = useDashboardData<{
-    endpoints: Array<{ method: string; path: string; group: string }>;
-  }>('/api/endpoints', token, { endpoints: [] }, 'Failed to load endpoints', () => {});
-
   const [history, setHistory] = useState<{
     checkpoint: number[];
     changes: number[];
@@ -195,41 +189,31 @@ export function Overview({
           subtitle={`${stats.tables.length} table(s)`}
           icon={<Database size={16} />}
         >
-          <DataTable
-            rows={stats.tables}
-            rowKey={(t) => t.name}
-            defaultPageSize={10}
-            emptyTitle="No schema tables defined"
-            emptyDescription="Define tables in src/schema.ts to start syncing."
-            columns={[
-              {
-                key: 'name',
-                header: 'Table',
-                render: (t) =>
-                  onOpenTable ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenTable(t.name)}
-                      className="inline-flex items-center gap-1.5 font-mono text-xs text-[#38bdf8] hover:underline"
-                    >
-                      {t.name} <ArrowRight size={11} />
-                    </button>
-                  ) : (
-                    <span className="font-mono text-xs">{t.name}</span>
-                  ),
-              },
-              {
-                key: 'count',
-                header: 'Active Rows',
-                align: 'right',
-                render: (t) => (
-                  <span className="font-mono text-xs tabular-nums text-[#8a9bb5]">
+          {stats.tables.length ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {stats.tables.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  disabled={!onOpenTable}
+                  onClick={() => onOpenTable?.(t.name)}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[#1f2b40] bg-[#0c121e] px-3 py-2 text-left transition-colors hover:border-[#38bdf8]/40 hover:bg-[#131d31] disabled:cursor-default disabled:hover:border-[#1f2b40] disabled:hover:bg-[#0c121e]"
+                >
+                  <span className="truncate font-mono text-xs text-[#38bdf8]" title={t.name}>
+                    {t.name}
+                  </span>
+                  <span className="shrink-0 rounded-md bg-[#11192a] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-[#8a9bb5]">
                     {t.count.toLocaleString()}
                   </span>
-                ),
-              },
-            ]}
-          />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-[#1f2b40] bg-[#0c121e] px-4 py-6 text-center">
+              <div className="text-sm font-medium text-[#e2e8f0]">No schema tables defined</div>
+              <div className="mt-1 text-xs text-[#8a9bb5]">Define tables in src/schema.ts to start syncing.</div>
+            </div>
+          )}
         </PageCard>
 
         <PageCard
@@ -300,45 +284,6 @@ export function Overview({
           </div>
         </PageCard>
       </div>
-
-      <PageCard
-        title={`Active Endpoints (${endpoints.length})`}
-        subtitle="Mounted HTTP and WebSocket surface"
-        icon={<Globe size={16} />}
-      >
-        <DataTable
-          rows={endpoints}
-          rowKey={(ep) => `${ep.method}:${ep.path}`}
-          defaultPageSize={10}
-          emptyTitle="No endpoints discovered"
-          columns={[
-            {
-              key: 'method',
-              header: 'Method',
-              render: (ep) => (
-                <span className="inline-flex rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
-                  {ep.method}
-                </span>
-              ),
-            },
-            {
-              key: 'path',
-              header: 'Path',
-              render: (ep) => <span className="font-mono text-xs">{ep.path}</span>,
-            },
-            {
-              key: 'group',
-              header: 'Group',
-              align: 'right',
-              render: (ep) => (
-                <span className="inline-flex rounded-full border border-[#1f2b40] bg-[#0c121e] px-2.5 py-0.5 text-[11px] text-[#8a9bb5]">
-                  {ep.group}
-                </span>
-              ),
-            },
-          ]}
-        />
-      </PageCard>
     </div>
   );
 }
