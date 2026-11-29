@@ -29,7 +29,11 @@ import type { RulesDictionary } from './db/rules.js';
 import type { SchemaDictionary } from './db/schema.js';
 import { TableSyncStorage } from './db/tableStorage.js';
 import { createAuthContext } from './http/authContext.js';
-import { dashboardRoutes } from './http/routes/dashboard.js';
+import {
+  DASHBOARD_SPA_PATHS,
+  dashboardRoutes,
+} from './http/routes/dashboard.js';
+import { serveDashboardAsset } from './http/routes/dashboardAssets.js';
 import { syncRoutes } from './http/routes/sync.js';
 import { createWsUpgradeHandler, PresenceHub } from './http/ws.js';
 import {
@@ -161,7 +165,17 @@ export function createApp(
         }
         let res: Response;
         try {
-          res = await next();
+          const pathname = new URL(request.url).pathname;
+          if (
+            settings.dashboard &&
+            request.method === 'GET' &&
+            DASHBOARD_SPA_PATHS.has(pathname) &&
+            (request.headers.get('accept') ?? '').includes('text/html')
+          ) {
+            res = await serveDashboardAsset('index.html', request);
+          } else {
+            res = await next();
+          }
         } catch (err) {
           console.error('[local-lite-server]', err);
           return Response.json(

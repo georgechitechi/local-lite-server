@@ -30,6 +30,11 @@ import type { AuthContext } from '../authContext.js';
 import type { WsStats } from '../ws.js';
 import { serveDashboardAsset } from './dashboardAssets.js';
 
+export const DASHBOARD_SPA_PATHS = new Set([
+  '/', '/data', '/lenses', '/commands', '/outbox', '/crons',
+  '/changelog', '/keys', '/storage', '/backups', '/env', '/profile', '/settings',
+]);
+
 export function dashboardRoutes(deps: {
   authCtx: AuthContext;
   db: SqlExecutor;
@@ -120,10 +125,7 @@ export function dashboardRoutes(deps: {
       },
     });
 
-  const SPA_PATHS = [
-    '/', '/data', '/lenses', '/commands', '/outbox', '/crons',
-    '/changelog', '/keys', '/storage', '/backups', '/env', '/profile', '/settings',
-  ];
+  const SPA_PATHS = [...DASHBOARD_SPA_PATHS];
 
   return {
     ...Object.fromEntries(SPA_PATHS.map((p) => [p, { GET: spaHtml }])),

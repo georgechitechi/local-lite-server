@@ -164,6 +164,18 @@ export async function bootProjectApp(
     throw friendlyDbError(err, settings);
   }
 
+  try {
+    const envRows = await database.executor.query<{
+      var_key: string;
+      var_value: string;
+    }>('SELECT var_key, var_value FROM _lls_env_vars WHERE project_id IS NULL');
+    for (const row of envRows) {
+      if (row.var_key) process.env[String(row.var_key)] = String(row.var_value ?? '');
+    }
+  } catch {
+    // Table may not exist yet if AUTO_MIGRATE=false before first migrate.
+  }
+
   const broker = await createClusterBroker(settings, database.executor);
   const app = createApp(
     settings,
