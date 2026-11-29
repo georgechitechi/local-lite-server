@@ -1,19 +1,14 @@
 import { useState } from 'react';
 import {
   Activity,
-  Check,
   Copy,
-  Eye,
-  EyeOff,
   Globe,
-  KeyRound,
   LogOut,
   Server,
   Settings as SettingsIcon,
   ShieldCheck,
-  Trash2,
 } from 'lucide-react';
-import { setStoredToken, useDashboardData, type StatsPayload } from '../api';
+import { useDashboardData, type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
 
 interface ServerSettingsPayload {
@@ -47,7 +42,6 @@ function StatusBadge({ on, onText = 'Enabled', offText = 'Off' }: { on: boolean;
 
 export function Settings({
   token,
-  onSaveToken,
   autoRefresh,
   onToggleAutoRefresh,
   stats,
@@ -55,16 +49,12 @@ export function Settings({
   onToast,
 }: {
   token: string;
-  onSaveToken: (next: string) => void;
   autoRefresh: boolean;
   onToggleAutoRefresh: (next: boolean) => void;
   stats: StatsPayload | null;
   onLogout?: (allDevices?: boolean) => void | Promise<void>;
   onToast?: (msg: string) => void;
 }) {
-  const [draft, setDraft] = useState(token);
-  const [showKey, setShowKey] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [healthResult, setHealthResult] = useState<string>('');
 
   const [{
@@ -120,22 +110,6 @@ export function Settings({
     { label: 'SSE Events', value: `${origin}/sync/events` },
     { label: 'Auth Endpoint', value: `${origin}/auth/local/login` },
   ];
-
-  const save = () => {
-    const clean = draft.trim();
-    setStoredToken(clean);
-    onSaveToken(clean);
-    setSaved(true);
-    onToast?.('API key override updated');
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  const clear = () => {
-    setDraft('');
-    setStoredToken('');
-    onSaveToken('');
-    onToast?.('Cleared API key override');
-  };
 
   return (
     <div className="space-y-4">
@@ -249,84 +223,47 @@ export function Settings({
           </PageCard>
 
           <PageCard
-            title="API Key Override"
-            subtitle="Optional tab-scoped bearer key in sessionStorage"
-            icon={<KeyRound size={16} />}
+            title="Client Endpoints & Health"
+            subtitle="Copy-ready URLs for mobile and web SDK clients"
+            icon={<Globe size={16} />}
             actions={
-              <>
-                <button className="btn btn-primary btn-sm" onClick={save}>
-                  <Check size={14} /> {saved ? 'Saved' : 'Save Key'}
+              <div className="flex items-center gap-2">
+                {healthResult && (
+                  <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                    {healthResult}
+                  </span>
+                )}
+                <button className="btn btn-sm" onClick={() => void testHealth()}>
+                  <Activity size={13} /> Ping /health
                 </button>
-                <button className="btn btn-danger btn-sm" onClick={clear}>
-                  <Trash2 size={14} /> Clear
-                </button>
-              </>
+              </div>
             }
           >
-            <div className="relative flex items-center">
-              <input
-                className="input w-full pr-9"
-                type={showKey ? 'text' : 'password'}
-                placeholder="Paste SERVER_API_KEY (optional)..."
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') save();
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                aria-label={showKey ? 'Hide key' : 'Show key'}
-                className="absolute right-2.5 text-[#8a9bb5] hover:text-[#e6edf7]"
-              >
-                {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
+            <div className="space-y-2.5">
+              {endpoints.map((ep) => (
+                <div
+                  key={ep.label}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[#8a9bb5]">{ep.label}</div>
+                    <div className="truncate font-mono text-[#e6edf7]">{ep.value}</div>
+                  </div>
+                  <button
+                    className="btn btn-sm shrink-0"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(ep.value);
+                      onToast?.(`Copied ${ep.label}`);
+                    }}
+                  >
+                    <Copy size={12} /> Copy
+                  </button>
+                </div>
+              ))}
             </div>
           </PageCard>
         </div>
       </div>
-
-      <PageCard
-        title="Client Endpoints & Health"
-        subtitle="Copy-ready URLs for mobile and web SDK clients"
-        icon={<Globe size={16} />}
-        actions={
-          <div className="flex items-center gap-2">
-            {healthResult && (
-              <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
-                {healthResult}
-              </span>
-            )}
-            <button className="btn btn-sm" onClick={() => void testHealth()}>
-              <Activity size={13} /> Ping /health
-            </button>
-          </div>
-        }
-      >
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-          {endpoints.map((ep) => (
-            <div
-              key={ep.label}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[#1f2b40] bg-[#0c121e]/70 px-3.5 py-2.5 text-xs"
-            >
-              <div className="min-w-0">
-                <div className="text-[#8a9bb5]">{ep.label}</div>
-                <div className="truncate font-mono text-[#e6edf7]">{ep.value}</div>
-              </div>
-              <button
-                className="btn btn-sm shrink-0"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(ep.value);
-                  onToast?.(`Copied ${ep.label}`);
-                }}
-              >
-                <Copy size={12} /> Copy
-              </button>
-            </div>
-          ))}
-        </div>
-      </PageCard>
     </div>
   );
 }
