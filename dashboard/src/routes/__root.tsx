@@ -39,6 +39,11 @@ import {
 import { CommandPalette, type PaletteItem } from '../components/CommandPalette';
 import { ErrorPage, NotFoundPage } from '../components/ErrorPage';
 import { SlideOver } from '../components/SlideOver';
+import {
+  type DashboardConfig,
+  dashboardConfig as defaultDashboardConfig,
+  mergeDashboardConfig,
+} from '../config';
 import { DashboardContext } from '../context/DashboardContext';
 import { LoginGate } from '../pages/LoginGate';
 
@@ -110,6 +115,22 @@ function RootLayout() {
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [selectedTable, setSelectedTable] = useState<string | undefined>(undefined);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [config, setConfig] = useState<DashboardConfig>(defaultDashboardConfig);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let cancelled = false;
+    apiFetch<Partial<DashboardConfig>>('/api/dashboard-config', token)
+      .then((overrides) => {
+        if (!cancelled) setConfig(mergeDashboardConfig(overrides));
+      })
+      .catch(() => {
+        // Use built-in defaults if local config cannot be fetched
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, token]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -276,6 +297,7 @@ function RootLayout() {
   return (
     <DashboardContext.Provider
       value={{
+        config,
         token,
         setToken,
         stats,

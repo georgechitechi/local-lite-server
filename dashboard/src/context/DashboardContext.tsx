@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'react';
 import type { StatsPayload } from '../api';
+import type { DashboardConfig } from '../config';
 
 export interface DashboardContextValue {
+  config: DashboardConfig;
   token: string;
   setToken: (next: string) => void;
   stats: StatsPayload | null;

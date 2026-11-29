@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from './api';
-import { dashboardConfig } from './config';
+import { type DashboardConfig, dashboardConfig } from './config';
 
 export interface ForeignKeyOption {
   id: string;
@@ -36,9 +36,12 @@ export function resolveReferencedTable(
 }
 
 /** Formats a referenced table row into a readable dropdown option label. */
-export function formatForeignRowLabel(row: Record<string, any>): string {
+export function formatForeignRowLabel(
+  row: Record<string, any>,
+  config: DashboardConfig = dashboardConfig,
+): string {
   const id = String(row.id ?? '');
-  for (const field of dashboardConfig.foreignKeyDisplayFields) {
+  for (const field of config.foreignKeyDisplayFields) {
     const val = row[field];
     if (val !== null && val !== undefined && String(val).trim() !== '') {
       const text = String(val).trim();
@@ -57,6 +60,7 @@ export function useForeignKeyOptions(
   availableTables: string[],
   token: string,
   enabled: boolean,
+  config: DashboardConfig = dashboardConfig,
 ) {
   const refTablesByCol = useMemo(() => {
     const map: Record<string, string> = {};
@@ -83,14 +87,14 @@ export function useForeignKeyOptions(
     for (const refTable of uniqueRefTables) {
       setLoadingByTable((prev) => ({ ...prev, [refTable]: true }));
       apiFetch<{ rows: Array<Record<string, any>> }>(
-        `/api/rows?table=${encodeURIComponent(refTable)}&limit=${dashboardConfig.foreignKeyOptionLimit}&offset=0&includeDeleted=0`,
+        `/api/rows?table=${encodeURIComponent(refTable)}&limit=${config.foreignKeyOptionLimit}&offset=0&includeDeleted=0`,
         token,
       )
         .then((res) => {
           if (cancelled) return;
           const opts = (res.rows ?? []).map((r) => ({
             id: String(r.id),
-            label: formatForeignRowLabel(r),
+            label: formatForeignRowLabel(r, config),
           }));
           setOptionsByTable((prev) => ({ ...prev, [refTable]: opts }));
         })
@@ -107,7 +111,7 @@ export function useForeignKeyOptions(
     return () => {
       cancelled = true;
     };
-  }, [enabled, token, uniqueRefTables]);
+  }, [enabled, token, uniqueRefTables, config]);
 
   return { refTablesByCol, optionsByTable, loadingByTable };
 }

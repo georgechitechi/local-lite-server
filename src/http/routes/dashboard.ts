@@ -178,6 +178,23 @@ export function dashboardRoutes(deps: {
         });
       },
     },
+    '/api/dashboard-config': {
+      GET: async ({ request }: { request: Request }) => {
+        const gate = await requireAdmin(request);
+        if (gate.error) return gate.error;
+        const configPath = path.join(process.cwd(), 'dashboard.config.json');
+        try {
+          const raw = await fsp.readFile(configPath, 'utf8');
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return Response.json(parsed);
+          }
+        } catch {
+          // Missing or invalid local config; fall back to built-in dashboard defaults.
+        }
+        return Response.json({});
+      },
+    },
     '/api/endpoints': {
       GET: async ({ request }: { request: Request }) => {
         const gate = await requireAdmin(request);

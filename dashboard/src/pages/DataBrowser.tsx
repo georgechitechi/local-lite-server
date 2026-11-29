@@ -8,7 +8,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch, useDashboardData, type StatsPayload } from '../api';
-import { dashboardConfig, filterDataBrowserTables, isDataBrowserColumnExcluded } from '../config';
+import {
+  type DashboardConfig,
+  dashboardConfig,
+  filterDataBrowserTables,
+  isDataBrowserColumnExcluded,
+} from '../config';
 import { type ForeignKeyOption, useForeignKeyOptions } from '../foreignKeys';
 import { ActionMenu } from '../components/ActionMenu';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -228,21 +233,23 @@ export function DataBrowser({
   onError,
   initialTable,
   includeDeleted = false,
+  config = dashboardConfig,
 }: {
   stats: StatsPayload;
   token: string;
   onError: (msg: string) => void;
   initialTable?: string;
   includeDeleted?: boolean;
+  config?: DashboardConfig;
 }) {
   const allTables = useMemo(() => stats.tables.map((t) => t.name), [stats.tables]);
-  const tables = useMemo(() => filterDataBrowserTables(allTables), [allTables]);
+  const tables = useMemo(() => filterDataBrowserTables(allTables, config), [allTables, config]);
   const [table, setTable] = useState(
     initialTable && tables.includes(initialTable) ? initialTable : tables[0] || '',
   );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(dashboardConfig.defaultDataBrowserPageSize);
+  const [pageSize, setPageSize] = useState<number>(config.defaultDataBrowserPageSize);
 
   const [showInsert, setShowInsert] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -283,6 +290,7 @@ export function DataBrowser({
     allTables,
     token,
     showInsert || editingId !== null,
+    config,
   );
 
   const openInsert = () => {
@@ -385,7 +393,7 @@ export function DataBrowser({
           col !== 'id' &&
           col !== 'updated_at' &&
           col !== 'deleted' &&
-          !isDataBrowserColumnExcluded(col),
+          !isDataBrowserColumnExcluded(col, config),
       )
       .slice(0, 6);
 
@@ -439,7 +447,7 @@ export function DataBrowser({
         ),
       },
     ];
-  }, [tableFields]);
+  }, [tableFields, config]);
 
   if (tables.length === 0) {
     return (
@@ -489,7 +497,7 @@ export function DataBrowser({
               placeholder="Search text or id..."
             />
           </div>
-          {dashboardConfig.allowDataBrowserCreate && (
+          {config.allowDataBrowserCreate && (
             <button className="btn btn-primary btn-sm" onClick={openInsert}>
               <Plus size={14} /> Insert Row
             </button>

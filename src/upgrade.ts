@@ -142,7 +142,12 @@ export async function runUpgrade(opts: {
   // 2. Pull new infra/config template files (skipped in doctor/dryCheck mode)
   const vars = buildTemplateVars(cwd, opts.version ?? '0.1.0');
   if (!opts.dryCheck) {
-    const INFRA_TEMPLATES = new Set(['.env.example', '.gitignore', 'tsconfig.json']);
+    const INFRA_TEMPLATES = new Set([
+      '.env.example',
+      '.gitignore',
+      'tsconfig.json',
+      'dashboard.config.json',
+    ]);
     for (const rel of collectFiles(tplRoot)) {
       const outRel = (rel === 'gitignore' ? '.gitignore' : rel).replaceAll('\\', '/');
       if (!INFRA_TEMPLATES.has(outRel)) continue;

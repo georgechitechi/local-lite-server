@@ -45,12 +45,57 @@ export const dashboardConfig = {
   ] as readonly string[],
 } as const;
 
-const excludedSet = new Set(
-  dashboardConfig.excludedDataBrowserTables.map((t) => t.toLowerCase()),
-);
+export type DashboardConfig = {
+  excludedDataBrowserTables: readonly string[];
+  excludedDataBrowserColumns: readonly string[];
+  allowDataBrowserCreate: boolean;
+  defaultDataBrowserPageSize: number;
+  foreignKeyOptionLimit: number;
+  foreignKeyDisplayFields: readonly string[];
+};
 
-/** Filters out tables configured in `dashboardConfig.excludedDataBrowserTables`. */
-export function filterDataBrowserTables(tables: string[]): string[] {
+/**
+ * Merges local project overrides (from `dashboard.config.json`) on top of
+ * built-in `dashboardConfig` defaults. Any key present in `overrides` replaces
+ * the corresponding default value.
+ */
+export function mergeDashboardConfig(
+  overrides?: Partial<DashboardConfig> | null,
+): DashboardConfig {
+  if (!overrides || typeof overrides !== 'object') return dashboardConfig;
+  return {
+    excludedDataBrowserTables: Array.isArray(overrides.excludedDataBrowserTables)
+      ? overrides.excludedDataBrowserTables
+      : dashboardConfig.excludedDataBrowserTables,
+    excludedDataBrowserColumns: Array.isArray(overrides.excludedDataBrowserColumns)
+      ? overrides.excludedDataBrowserColumns
+      : dashboardConfig.excludedDataBrowserColumns,
+    allowDataBrowserCreate:
+      typeof overrides.allowDataBrowserCreate === 'boolean'
+        ? overrides.allowDataBrowserCreate
+        : dashboardConfig.allowDataBrowserCreate,
+    defaultDataBrowserPageSize:
+      typeof overrides.defaultDataBrowserPageSize === 'number' &&
+      overrides.defaultDataBrowserPageSize > 0
+        ? overrides.defaultDataBrowserPageSize
+        : dashboardConfig.defaultDataBrowserPageSize,
+    foreignKeyOptionLimit:
+      typeof overrides.foreignKeyOptionLimit === 'number' &&
+      overrides.foreignKeyOptionLimit > 0
+        ? overrides.foreignKeyOptionLimit
+        : dashboardConfig.foreignKeyOptionLimit,
+    foreignKeyDisplayFields: Array.isArray(overrides.foreignKeyDisplayFields)
+      ? overrides.foreignKeyDisplayFields
+      : dashboardConfig.foreignKeyDisplayFields,
+  };
+}
+
+/** Filters out tables configured in `config.excludedDataBrowserTables`. */
+export function filterDataBrowserTables(
+  tables: string[],
+  config: DashboardConfig = dashboardConfig,
+): string[] {
+  const excludedSet = new Set(config.excludedDataBrowserTables.map((t) => t.toLowerCase()));
   return tables.filter((t) => !excludedSet.has(t.toLowerCase()));
 }
 
@@ -59,9 +104,12 @@ function wildcardToRegex(pattern: string): RegExp {
   return new RegExp(`^${escaped}$`, 'i');
 }
 
-const excludedColumnPatterns = dashboardConfig.excludedDataBrowserColumns.map(wildcardToRegex);
-
-/** Returns true if `column` matches any pattern in `excludedDataBrowserColumns`. */
-export function isDataBrowserColumnExcluded(column: string): boolean {
-  return excludedColumnPatterns.some((re) => re.test(column));
+/** Returns true if `column` matches any pattern in `config.excludedDataBrowserColumns`. */
+export function isDataBrowserColumnExcluded(
+  column: string,
+  config: DashboardConfig = dashboardConfig,
+): boolean {
+  return config.excludedDataBrowserColumns.some((pattern) =>
+    wildcardToRegex(pattern).test(column),
+  );
 }
