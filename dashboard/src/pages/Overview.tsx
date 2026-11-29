@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, Copy, Cpu, Database, History, Layers, MailCheck, Radio, ShieldCheck } from 'lucide-react';
+import { Copy, Cpu, Database, History, Layers, MailCheck, Radio, ShieldCheck } from 'lucide-react';
 import { type StatsPayload } from '../api';
 import { PageCard } from '../components/PageCard';
 
@@ -53,13 +53,11 @@ export function Overview({
   onToast?: (msg: string) => void;
 }) {
   const [history, setHistory] = useState<{
-    checkpoint: number[];
     changes: number[];
     ws: number[];
     outbox: number[];
     memory: number[];
   }>({
-    checkpoint: [],
     changes: [],
     ws: [],
     outbox: [],
@@ -68,7 +66,6 @@ export function Overview({
 
   useEffect(() => {
     setHistory((prev) => ({
-      checkpoint: [...prev.checkpoint, stats.sync.checkpoint].slice(-20),
       changes: [...prev.changes, stats.sync.changeLogCount].slice(-20),
       ws: [...prev.ws, stats.ws.connectedClients].slice(-20),
       outbox: [...prev.outbox, stats.outbox.pending].slice(-20),
@@ -111,21 +108,7 @@ export function Overview({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-[#8a9bb5]">
-            <span>Sync Clock</span>
-            <Activity size={14} className="text-[#38bdf8]" />
-          </div>
-          <div className="mt-2 text-2xl font-bold tabular-nums text-[#e6edf7]">
-            {stats.sync.checkpoint}
-          </div>
-          <div className="mt-1 text-xs text-[#8a9bb5]">
-            Compacted floor: {stats.sync.compactedFloor}
-          </div>
-          <Sparkline values={history.checkpoint} color="#38bdf8" />
-        </div>
-
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#1f2b40] bg-[#111927] p-4">
           <div className="flex items-center justify-between text-xs font-medium text-[#8a9bb5]">
             <span>Change Log</span>
