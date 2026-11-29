@@ -1,6 +1,6 @@
 {
   "name": "local-lite-server",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Local-first SQL sync & command engine for SQLite, MySQL, and PostgreSQL. Zero Docker.",
   "license": "MIT",
   "type": "module",
