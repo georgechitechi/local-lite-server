@@ -1122,7 +1122,6 @@ export function dashboardRoutes(deps: {
             u.password_hash,
             u.salt,
             Number(u.iterations),
-            u.algorithm,
           );
           if (!ok) {
             return Response.json(

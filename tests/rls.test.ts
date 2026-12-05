@@ -74,7 +74,7 @@ function rlsDb() {
         const r = notes.get(id);
         if (r) Object.assign(r, { deleted, updated_at });
       } else if (sql.includes('INSERT INTO `_server_changes`')) {
-        changes.push({ table_name: p[0], row_id: p[1], ts: p[2] });
+        changes.push({ table_name: p[0], row_id: p[1], ts: p[3] });
       } else if (sql.includes('UPDATE `_server_sync_clock`')) {
         checkpoint = Number(p[0]);
       }

@@ -315,7 +315,6 @@ export function createAdminSession(
         user.password_hash,
         user.salt,
         Number(user.iterations),
-        user.algorithm,
       );
       if (!ok) {
         return Response.json(

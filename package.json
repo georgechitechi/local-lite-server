@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "esbuild": "^0.28.2",
-    "local-lite": "^3.3.5",
+    "local-lite": "^4.0.0",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.6.1",
     "pg": "^8.23.1"

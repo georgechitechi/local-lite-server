@@ -126,6 +126,19 @@ export function createAuthStorage(
         [attempts, usedAt, id],
       );
     },
+    async consumeResetOtp(id, now, maxAttempts) {
+      const result = await db.execute(
+        `UPDATE _local_auth_reset_otps
+         SET used_at = ?
+         WHERE id = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+        [now, id, now, maxAttempts],
+      );
+      const resultValue = result as any;
+      const row = Array.isArray(resultValue) ? resultValue[0] : resultValue;
+      return Number(
+        row?.affectedRows ?? row?.changes ?? row?.rowsAffected ?? 0,
+      ) > 0;
+    },
     async markOtpUsed(id, usedAt) {
       await db.execute(
         'UPDATE _local_auth_reset_otps SET used_at = ? WHERE id = ?',
